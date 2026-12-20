@@ -1,0 +1,13 @@
+node_modules/
+web/dist/
+/studyboard
+*.exe
+*.log
+config.local.yaml
+/Vault/
+.env
+/StudyVault/
+*.key
+*.pem
+# Personal course content stays out of the repository.
+vault-template/课程/
