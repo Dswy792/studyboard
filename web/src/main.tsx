@@ -416,6 +416,7 @@ function App() {
     });
   }
   const started = useRef(false);
+  const lastScan = useRef("");
   const chat = useChat();
   function go(to: "home" | "planner") {
     chooseChat(false);
@@ -527,7 +528,22 @@ function App() {
             remember(recent.filter((f) => v.files.includes(f)));
         } catch {}
       }
-      set(v);
+      const fp = JSON.stringify(v);
+      if (fp !== lastScan.current) {
+        lastScan.current = fp;
+        if (!started.current) {
+          started.current = true;
+          if (small.matches && hasBoard(v.overview)) navigate("home");
+          try {
+            const recent = JSON.parse(
+              localStorage.getItem("sb.read." + v.id) || "[]",
+            );
+            if (Array.isArray(recent))
+              remember(recent.filter((f) => v.files.includes(f)));
+          } catch {}
+        }
+        set(v);
+      }
       return v;
     } catch {
       notice("无法读取文件库，请检查服务后刷新。");
@@ -652,16 +668,18 @@ function App() {
       if (first) open(first);
     }
   }
+  const uploadRef = useRef(upload);
+  uploadRef.current = upload;
   useEffect(() => {
     const paste = (e: ClipboardEvent) => {
       if (e.clipboardData?.files.length) {
         e.preventDefault();
-        upload(e.clipboardData.files);
+        uploadRef.current(e.clipboardData.files);
       }
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  });
+  }, []);
   if (!vault) return <div className="start">{msg || "正在读取文件库…"}</div>;
   return (
     <Vault.Provider
