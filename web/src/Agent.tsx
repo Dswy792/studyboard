@@ -1,0 +1,384 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUp,
+  AtSign,
+  BookOpen,
+  Camera,
+  Paperclip,
+  Plus,
+  Sigma,
+  X,
+} from "lucide-react";
+import { base, RichText } from "./Reader";
+import "./agent.css";
+
+type Turn = { question: string; files: string[]; reply?: string };
+export async function uploadFile(file: File): Promise<string> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await fetch("/api/files/upload", { method: "POST", body: form });
+  if (!res.ok) throw Error(file.name + " · " + (await res.text()));
+  return (await res.json()).path;
+}
+
+// Kept above the layout so detaching a tab or switching to the reader does not lose a turn.
+export function useChat() {
+  const [editable, enable] = useState(false);
+  const [role, select] = useState("study");
+  const [session, setSession] = useState("");
+  const [turns, history] = useState<Turn[]>([]);
+  const [draft, write] = useState("");
+  const [refs, attach] = useState<string[]>([]);
+  const [busy, status] = useState("");
+  const [error, fail] = useState("");
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    fetch("/api/agent")
+      .then((r) => r.json())
+      .then((d) => {
+        setProblem(d.problem);
+        enable(!!d.write);
+      })
+      .catch(() => setProblem("无法连接工作区。"));
+  }, []);
+  function reset() {
+    if (busy) return;
+    setSession("");
+    history([]);
+    write("");
+    attach([]);
+    fail("");
+  }
+  async function addFiles(files: FileList | null, refresh: () => void) {
+    if (!files?.length || busy) return;
+    const batch = Array.from(files);
+    if (refs.length + batch.length > 12) {
+      fail("每次最多 12 个文件。");
+      return;
+    }
+    status("正在上传…");
+    fail("");
+    try {
+      for (const file of batch) {
+        const path = await uploadFile(file);
+        attach((prev) => [...prev, path]);
+      }
+    } catch (e) {
+      fail(String(e));
+    } finally {
+      refresh();
+      status("");
+    }
+  }
+  async function send(refresh: () => void) {
+    if (busy || problem || (!draft.trim() && !refs.length)) return;
+    const question =
+      draft.trim() ||
+      (role === "solver" ? "帮我解答这道题。" : "请讲解这份资料。");
+    const turn = { question, files: refs };
+    history([...turns, turn]);
+    status("正在思考…");
+    write("");
+    attach([]);
+    fail("");
+    try {
+      const r = await fetch("/api/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session, message: question, files: refs, role }),
+      });
+      if (!r.ok) throw Error(await r.text());
+      const data = await r.json();
+      history([...turns, { ...turn, reply: data.text }]);
+      setSession(data.session);
+      if (role === "ingest" || role === "curator") refresh();
+    } catch (e) {
+      history(turns);
+      write(draft);
+      attach(refs);
+      fail(e instanceof Error ? e.message : String(e));
+    } finally {
+      status("");
+    }
+  }
+  return {
+    role,
+    editable,
+    select,
+    session,
+    turns,
+    draft,
+    write,
+    refs,
+    attach,
+    busy,
+    error,
+    problem,
+    reset,
+    addFiles,
+    send,
+  };
+}
+type Props = {
+  chat: ReturnType<typeof useChat>;
+  files: string[];
+  refresh: () => void;
+  open: (path: string, anchor?: string) => void;
+};
+export function Agent({ chat: c, files, refresh, open }: Props) {
+  const list = useRef<HTMLDivElement>(null);
+  const upload = useRef<HTMLInputElement>(null),
+    camera = useRef<HTMLInputElement>(null),
+    input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = list.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [c.turns, c.busy, c.error]);
+  const mention = c.draft.match(/(?:^|\s)@([^@\n]*)$/);
+  const [search, ...anchors] = (mention?.[1] ?? "").split("#");
+  const dirs = mention
+    ? Array.from(
+        new Set(
+          files.map((f) => f.slice(0, f.lastIndexOf("/") + 1)).filter(Boolean),
+        ),
+      )
+    : [];
+  const results = mention
+    ? [...dirs, ...files]
+        .filter(
+          (f) =>
+            f.toLowerCase().includes(search.toLowerCase()) &&
+            (!anchors.length || /\.(pdf|md)$/i.test(f)),
+        )
+        .map((f) => {
+          const a = anchors.join("#").trim();
+          return !a
+            ? f
+            : f +
+                "#" +
+                (/\.pdf$/i.test(f) && /^\d+$/.test(a) ? "page=" : "") +
+                a;
+        })
+        .filter((f) => !c.refs.includes(f))
+        .slice(0, 8)
+    : [];
+  const refName = (f: string) =>
+    f.endsWith("/") ? base(f.slice(0, -1)) + "/" : base(f);
+  function visit(f: string) {
+    if (f.endsWith("/")) {
+      const idx =
+        files.find((p) => p === f + "_index.md" || p === f + "_course.md") ??
+        files.find((p) => p.startsWith(f));
+      if (idx) open(idx);
+      return;
+    }
+    if (files.includes(f)) {
+      open(f);
+      return;
+    }
+    const [path, ...a] = f.split("#");
+    open(path, a.join("#"));
+  }
+  function choose(path: string) {
+    if (c.refs.length >= 12) return;
+    c.attach([...c.refs, path]);
+    c.write(c.draft.slice(0, c.draft.lastIndexOf("@")));
+    input.current?.focus();
+  }
+  const editing = c.role === "ingest" || c.role === "curator";
+  const solver = c.role === "solver";
+  const controlsDisabled = !!c.busy;
+  return (
+    <section
+      className="agent"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        c.addFiles(e.dataTransfer.files, refresh);
+      }}
+    >
+      <div className="rolebar">
+        <select
+          aria-label="选择角色"
+          disabled={controlsDisabled || !!c.session}
+          value={c.role}
+          onChange={(e) => c.select(e.target.value)}
+        >
+          <option value="study">学习问答</option>
+          <option value="solver">解题</option>
+          {c.editable && (
+            <>
+              <option value="ingest">资料整理 · 可写</option>
+              <option value="curator">复习维护 · 可写</option>
+            </>
+          )}
+        </select>
+        <i />
+        <button title="新建对话" disabled={controlsDisabled} onClick={c.reset}>
+          <Plus />
+          新对话
+        </button>
+      </div>
+      <div className="turns" ref={list}>
+        {c.turns.length === 0 && (
+          <div className="intro">
+            <div className="cover">{solver ? <Sigma /> : <BookOpen />}</div>
+            <h2>
+              {editing
+                ? "想更新哪些资料？"
+                : solver
+                  ? "想解哪道题？"
+                  : "想弄懂哪个知识点？"}
+            </h2>
+            <p>
+              {editing
+                ? "此角色可以修改 Vault。请说明希望整理的资料和修改范围。"
+                : solver
+                  ? "拍照、粘贴题目截图，或附上你的解题过程。"
+                  : "输入 @ 选择章节、笔记或课件。加 #标题 或 #页码，可定位到具体内容。"}
+            </p>
+          </div>
+        )}
+        {c.turns.map((turn, n) => (
+          <div key={n}>
+            <div className="question">
+              {turn.files.map((f) => (
+                <button key={f} onClick={() => visit(f)}>
+                  <Paperclip />
+                  {refName(f)}
+                </button>
+              ))}
+              {turn.question}
+            </div>
+            {turn.reply && (
+              <article>
+                <RichText text={turn.reply} files={files} open={open} />
+              </article>
+            )}
+          </div>
+        ))}
+        {c.busy && <p role="status">{c.busy}</p>}
+      </div>
+      {(c.problem || c.error) && (
+        <div className="issue" role="alert">
+          {c.problem || c.error}
+        </div>
+      )}
+      <div className="composer">
+        {mention && (
+          <div className="matches">
+            {results.length ? (
+              results.map((f) => (
+                <button key={f} onClick={() => choose(f)}>
+                  {f}
+                </button>
+              ))
+            ) : (
+              <p>无匹配文件</p>
+            )}
+          </div>
+        )}
+        {c.refs.map((f) => (
+          <button
+            disabled={controlsDisabled}
+            key={f}
+            className="chip"
+            title={f}
+            onClick={() => c.attach(c.refs.filter((x) => x !== f))}
+          >
+            <Paperclip />
+            {refName(f)}
+            <X />
+          </button>
+        ))}
+        <textarea
+          ref={input}
+          rows={2}
+          disabled={controlsDisabled}
+          placeholder={solver ? "输入题目或补充要求…" : "输入问题，@ 引用资料…"}
+          value={c.draft}
+          onChange={(e) => c.write(e.target.value)}
+          onPaste={(e) => {
+            if (e.clipboardData.files.length) {
+              e.preventDefault();
+              e.stopPropagation();
+              c.addFiles(e.clipboardData.files, refresh);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              if (mention && results.length) choose(results[0]);
+              else c.send(refresh);
+            }
+          }}
+        />
+        <input
+          type="file"
+          ref={upload}
+          hidden
+          multiple
+          onChange={(e) => {
+            c.addFiles(e.target.files, refresh);
+            e.target.value = "";
+          }}
+        />
+        <input
+          type="file"
+          ref={camera}
+          hidden
+          capture="environment"
+          accept="image/*"
+          onChange={(e) => {
+            c.addFiles(e.target.files, refresh);
+            e.target.value = "";
+          }}
+        />
+        <div className="row">
+          <button
+            disabled={controlsDisabled}
+            title="添加附件"
+            onClick={() => upload.current?.click()}
+          >
+            <Paperclip />
+          </button>
+          <button
+            disabled={controlsDisabled}
+            title="拍摄题目"
+            onClick={() => camera.current?.click()}
+          >
+            <Camera />
+          </button>
+          <button
+            disabled={controlsDisabled}
+            title="引用资料"
+            onClick={() => {
+              c.write(c.draft + (c.draft ? " @" : "@"));
+              input.current?.focus();
+            }}
+          >
+            <AtSign />
+          </button>
+          <i />
+          <button
+            className="action"
+            title="发送"
+            disabled={
+              controlsDisabled ||
+              !!c.problem ||
+              (!c.draft.trim() && !c.refs.length)
+            }
+            onClick={() => c.send(refresh)}
+          >
+            <ArrowUp />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}

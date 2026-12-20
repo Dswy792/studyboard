@@ -1,0 +1,354 @@
+.schedule {
+  container-type: inline-size;
+  height: 100%;
+  overflow: auto;
+  background: var(--surface);
+  line-height: 1.55;
+  font-size: 14px;
+  scrollbar-gutter: stable;
+}
+.paper {
+  max-width: 1210px;
+  margin: auto;
+  padding: clamp(18px, 4cqw, 50px) clamp(18px, 5cqw, 64px) 72px;
+}
+.topline,
+.caption,
+.line,
+.date,
+.metabox span,
+.filters,
+.filters > div,
+.recent {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.date {
+  color: var(--date-text);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.topline h1 {
+  font-size: 29px;
+  letter-spacing: -0.04em;
+  margin: 5px 0 0;
+}
+.topline button {
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--btn-soft);
+}
+.slice {
+  margin: 26px 0;
+  min-width: 0;
+}
+.caption {
+  min-height: 32px;
+  margin-bottom: 10px;
+}
+.caption h2,
+.dayblock h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.caption button {
+  font-size: 12px;
+  padding: 4px;
+  color: var(--accent-text);
+  gap: 2px;
+}
+.caption button svg {
+  width: 13px;
+}
+.schedule .exams {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 14px;
+}
+.examcard {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  color: var(--card-green-text);
+  background: var(--card-green-bg);
+  text-align: left;
+  transition: box-shadow 0.2s;
+}
+.examcard:first-child {
+  background: var(--card-hero-bg);
+  color: white;
+  --track: #ffffff33;
+  --bar: #a7edc6;
+}
+.examcard:nth-child(3n) {
+  background: var(--card-blue-bg);
+  color: var(--card-blue-text);
+  --bar: var(--card-blue-bar);
+}
+.examcard:nth-child(3n + 4) {
+  background: var(--card-amber-bg);
+  color: var(--card-amber-text);
+  --bar: var(--card-amber-bar);
+}
+.examcard:hover {
+  box-shadow: inset 0 0 0 2px var(--card-ring);
+}
+.examcard strong {
+  font-size: 16px;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.examcard b {
+  font-size: 33px;
+  line-height: 1.4;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.examcard .sub {
+  font-size: 12px;
+  opacity: 0.9;
+}
+.meter {
+  background: var(--track, var(--meter-track));
+  height: 5px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--bar, var(--meter-bar));
+  border-radius: 6px;
+}
+.duo {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: clamp(24px, 5cqw, 68px);
+  align-items: start;
+}
+.duo .slice {
+  margin: 6px 0;
+}
+.taskrow,
+.courseLine {
+  width: 100%;
+  border-radius: 0;
+  background: transparent;
+  border-top: 1px solid var(--row-line);
+  text-align: left;
+  font-size: 14px;
+  gap: 12px;
+  padding: 13px 4px;
+  justify-content: flex-start;
+}
+.taskrow > div {
+  flex: 1;
+  min-width: 0;
+}
+.taskrow strong,
+.courseLine strong {
+  font-weight: 500;
+}
+.taskrow .meta,
+.taskrow time,
+.courseLine span {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.taskrow .meta {
+  margin-top: 3px;
+}
+.taskrow > span {
+  font-size: 12px;
+  color: var(--warn-text);
+  padding: 2px 8px;
+  background: var(--warn-bg);
+  border-radius: 5px;
+}
+.taskrow.done strong {
+  color: var(--done-text);
+  text-decoration: line-through;
+}
+.taskrow.done > span {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+.taskrow svg {
+  color: var(--muted-2);
+}
+.taskrow.deadline svg {
+  color: var(--warn-icon);
+}
+.taskrow.exam svg,
+.taskrow.done svg,
+.courseLine svg,
+.dayblock.now h2 {
+  color: var(--accent-text);
+}
+.taskrow.overdue svg,
+.dayblock.overdue h2 {
+  color: var(--danger-icon);
+}
+.taskrow.overdue > span {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.taskrow.exam > span {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+}
+.nothing {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  background: var(--code-bg);
+  border-radius: 8px;
+  padding: 15px;
+}
+.courseLine .meter {
+  width: 23%;
+}
+.courseLine span {
+  white-space: nowrap;
+}
+.recent,
+.filters,
+.filters > div,
+.metabox .line {
+  flex-wrap: wrap;
+}
+.recent button,
+.filters select {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-soft);
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+.recent button:hover {
+  background: var(--ok-bg);
+}
+.filters {
+  justify-content: space-between;
+  margin: 20px 0 30px;
+}
+.filters > div {
+  gap: 3px;
+}
+.filters select {
+  max-width: 100%;
+  font: inherit;
+  font-size: 13px;
+}
+.filters button {
+  padding: 7px 12px;
+}
+.filters button[aria-pressed="true"] {
+  background: var(--pressed);
+  color: white;
+}
+.dayblock {
+  margin: 0 0 26px;
+}
+.dayblock h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.dayblock .taskrow {
+  padding: 12px 8px;
+}
+.dayblock .taskrow time {
+  min-width: 80px;
+}
+.metabox {
+  display: block;
+  padding: 10px 20px;
+  background: var(--metabox-bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--metabox-text);
+  max-height: 32%;
+  overflow: auto;
+}
+.metabox:empty,
+.metabox:has(.line:empty):not(:has(details)) {
+  display: none;
+}
+.metabox span {
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: var(--metabox-chip);
+}
+.metabox svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.metabox button {
+  width: 100%;
+  text-align: left;
+}
+.schedule .issue {
+  margin: 16px 0;
+  padding: 5px 14px;
+  overflow-wrap: anywhere;
+}
+@container (max-width:740px) {
+  .duo {
+    grid-template-columns: 100%;
+    gap: 16px;
+  }
+  .topline h1 {
+    font-size: 24px;
+  }
+  .slice {
+    margin: 18px 0;
+  }
+  .taskrow {
+    gap: 7px;
+  }
+  .courseLine .meter {
+    display: none;
+  }
+  .filters button {
+    padding: 7px;
+  }
+  .dayblock .taskrow time {
+    min-width: 0;
+  }
+}
+@container (max-width:470px) {
+  .taskrow {
+    flex-wrap: wrap;
+  }
+  .taskrow time {
+    max-width: 70px;
+  }
+  .taskrow > span {
+    max-width: none;
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  .examcard {
+    padding: 14px 18px;
+  }
+  .schedule .exams {
+    gap: 9px;
+  }
+  .filters {
+    gap: 12px;
+  }
+  .filters button {
+    font-size: 12px;
+  }
+  .dayblock .taskrow {
+    padding: 12px 0;
+  }
+}
