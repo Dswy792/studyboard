@@ -18,6 +18,7 @@ import {
   Camera,
   RotateCcw,
   Columns2,
+  Cog,
   FolderOpen,
   NotebookPen,
   FileText,
@@ -34,7 +35,7 @@ import "dockview-react/dist/styles/dockview.css";
 import "./style.css";
 import { Agent, useChat, uploadFile } from "./Agent";
 
-import { Schedule, Metadata, MASTERY, type Summary } from "./Schedule";
+import { Schedule, Metadata, MASTERY, type Summary, type Settings } from "./Schedule";
 const small = matchMedia("(max-width: 720px)");
 const scheme = matchMedia("(prefers-color-scheme: dark)");
 type Theme = "auto" | "light" | "dark";
@@ -53,6 +54,20 @@ function paintTheme(t: Theme) {
 }
 paintTheme(loadTheme());
 
+const settingDefaults: Settings = {
+  refreshMs: 60000,
+  explorerWidth: 320,
+  weekStart: 1,
+  editorFont: 14,
+};
+function loadSettings(): Settings {
+  try {
+    return { ...settingDefaults, ...JSON.parse(localStorage.getItem("sb.settings") || "{}") };
+  } catch {
+    return settingDefaults;
+  }
+}
+
 type Index = { id: string; files: string[]; overview: Summary };
 type Board = Index & {
   open: (path: string, anchor?: string) => void;
@@ -61,6 +76,8 @@ type Board = Index & {
   chat: ReturnType<typeof useChat>;
   upload: () => void;
   refresh: () => void;
+  settings: Settings;
+  patch: (p: Partial<Settings>) => void;
 };
 const Vault = createContext<Board>(null!);
 const types = {
@@ -296,7 +313,7 @@ function Explorer() {
 }
 
 function Viewer({ params }: { params: { path: string; anchor?: string } }) {
-  const { files, open, overview, refresh } = useContext(Vault);
+  const { files, open, overview, refresh, settings } = useContext(Vault);
   return (
     <Reader
       meta={
@@ -307,6 +324,7 @@ function Viewer({ params }: { params: { path: string; anchor?: string } }) {
       files={files}
       open={open}
       refresh={refresh}
+      editorFont={settings.editorFont}
     />
   );
 }
@@ -391,6 +409,17 @@ function App() {
   const [recent, remember] = useState<string[]>([]);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [dark, setDark] = useState(scheme.matches);
+  const [cfg, setCfg] = useState<Settings>(loadSettings);
+  const [cfgOpen, showCfg] = useState(false);
+  function patch(p: Partial<Settings>) {
+    setCfg((c) => {
+      const n = { ...c, ...p };
+      try {
+        localStorage.setItem("sb.settings", JSON.stringify(n));
+      } catch {}
+      return n;
+    });
+  }
   const started = useRef(false);
   const chat = useChat();
   function go(to: "home" | "planner") {
@@ -453,16 +482,20 @@ function App() {
   const api = useRef<DockviewApi | undefined>(undefined);
   // Sticky widths for the edge panels: sash drags update them, structural
   // changes (drag splits) snap them back.
-  const edge = useRef({ files: 320, agent: 390 });
+  const edge = useRef({ files: cfg.explorerWidth, agent: 390 });
+  useEffect(() => {
+    edge.current.files = cfg.explorerWidth;
+    pinEdges(api.current);
+  }, [cfg.explorerWidth]);
   function rememberEdges(a: DockviewApi) {
     const f = a.getPanel("files");
     if (f) edge.current.files = Math.min(520, Math.max(220, f.api.width));
     const g = a.getPanel("agent");
     if (g) edge.current.agent = Math.min(560, Math.max(280, g.api.width));
   }
-  function pinEdges(a: DockviewApi) {
-    a.getPanel("files")?.api.setSize({ width: edge.current.files });
-    a.getPanel("agent")?.api.setSize({ width: edge.current.agent });
+  function pinEdges(a: DockviewApi | undefined) {
+    a?.getPanel("files")?.api.setSize({ width: edge.current.files });
+    a?.getPanel("agent")?.api.setSize({ width: edge.current.agent });
   }
   const input = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
@@ -509,7 +542,7 @@ function App() {
     refresh();
     const timer = window.setInterval(() => {
       if (!document.hidden) refresh();
-    }, 60000);
+    }, cfg.refreshMs);
     const focus = () => {
       if (!document.hidden) refresh();
     };
@@ -533,7 +566,7 @@ function App() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", focus);
     };
-  }, []);
+  }, [cfg.refreshMs]);
   function open(path: string, anchor = "") {
     chooseChat(false);
     navigate(null);
@@ -629,6 +662,8 @@ function App() {
         open,
         upload: () => input.current?.click(),
         refresh,
+        settings: cfg,
+        patch,
       }}
     >
       <header>
@@ -675,6 +710,9 @@ function App() {
           onClick={rotateTheme}
         >
           {theme === "auto" ? <Monitor /> : theme === "light" ? <Sun /> : <Moon />}
+        </button>
+        <button title="设置" onClick={() => showCfg(!cfgOpen)}>
+          <Cog />
         </button>
         {mobile ? (
           <button title="拍照" onClick={() => camera.current?.click()}>
@@ -798,6 +836,68 @@ function App() {
           />
         )}
       </main>
+      {cfgOpen && (
+        <div className="cfg">
+          <label>主题</label>
+          <div className="cfgrow">
+            {themeOrder.map((t) => (
+              <button
+                key={t}
+                className={theme === t ? "on" : ""}
+                onClick={() => {
+                  setTheme(t);
+                  try {
+                    localStorage.setItem("sb.theme", t);
+                  } catch {}
+                }}
+              >
+                {t === "auto" ? "跟随系统" : t === "light" ? "浅色" : "深色"}
+              </button>
+            ))}
+          </div>
+          <label>自动刷新</label>
+          <select
+            value={cfg.refreshMs}
+            onChange={(e) => patch({ refreshMs: Number(e.target.value) })}
+          >
+            <option value={30000}>30 秒</option>
+            <option value={60000}>1 分钟</option>
+            <option value={300000}>5 分钟</option>
+          </select>
+          <label>目录宽度</label>
+          <select
+            value={cfg.explorerWidth}
+            onChange={(e) => patch({ explorerWidth: Number(e.target.value) })}
+          >
+            {[280, 320, 360, 400].map((w) => (
+              <option key={w} value={w}>
+                {w} 像素
+              </option>
+            ))}
+          </select>
+          <label>周起始</label>
+          <select
+            value={cfg.weekStart}
+            onChange={(e) =>
+              patch({ weekStart: Number(e.target.value) as 0 | 1 })
+            }
+          >
+            <option value={1}>周一</option>
+            <option value={0}>周日</option>
+          </select>
+          <label>编辑字号</label>
+          <select
+            value={cfg.editorFont}
+            onChange={(e) => patch({ editorFont: Number(e.target.value) })}
+          >
+            {[12, 13, 14].map((f) => (
+              <option key={f} value={f}>
+                {f} 像素
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {msg && (
         <button className="toast" onClick={() => notice("")}>
           {msg}

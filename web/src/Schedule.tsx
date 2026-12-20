@@ -54,6 +54,12 @@ export type Summary = {
   events: Event[];
   issues: string[];
 };
+export type Settings = {
+  refreshMs: number;
+  explorerWidth: number;
+  weekStart: 0 | 1;
+  editorFont: number;
+};
 type Props = {
   overview: Summary;
   open: (path: string) => void;
@@ -61,6 +67,7 @@ type Props = {
   go: (page: "home" | "planner") => void;
   recent: string[];
   files: string[];
+  settings: Settings;
 };
 const date = (day: string) => new Date(day + "T12:00:00");
 const short = (day: string) =>
@@ -394,15 +401,19 @@ function MonthCalendar({
   s,
   picked,
   pick,
+  weekStart,
 }: {
   s: Summary;
   picked: string;
   pick: (d: string) => void;
+  weekStart: 0 | 1;
 }) {
   const [cursor, setCur] = useState(s.today.slice(0, 7));
   const first = new Date(cursor + "-01T12:00:00");
-  const lead = (first.getDay() + 6) % 7;
+  const lead = (first.getDay() - weekStart + 7) % 7;
   const total = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const dows = ["日", "一", "二", "三", "四", "五", "六"];
+  const labels = [...dows.slice(weekStart), ...dows.slice(0, weekStart)];
   const byDay = new Map<string, Event[]>();
   for (const e of s.events) {
     const list = byDay.get(e.day) ?? [];
@@ -430,7 +441,7 @@ function MonthCalendar({
         </button>
       </div>
       <div className="calgrid">
-        {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
+        {labels.map((d) => (
           <span className="dow" key={d}>
             {d}
           </span>
@@ -605,6 +616,7 @@ export function Schedule(p: Props & { page: "home" | "planner" }) {
             s={p.overview}
             picked={picked}
             pick={(day) => setPicked(day === picked ? "" : day)}
+            weekStart={p.settings.weekStart}
           />
         )}
         {p.page === "home" ? (

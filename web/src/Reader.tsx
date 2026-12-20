@@ -23,6 +23,7 @@ type Props = {
   files: string[];
   open: (p: string, anchor?: string) => void;
   refresh: () => void;
+  editorFont: number;
 };
 function Note({
   url,
@@ -31,6 +32,7 @@ function Note({
   anchor,
   path,
   refresh,
+  editorFont,
   editing,
   onDone,
 }: { url: string } & Omit<Props, "path"> & {
@@ -106,6 +108,7 @@ function Note({
         <textarea
           value={draft}
           spellCheck={false}
+          style={{ fontSize: editorFont }}
           onChange={(e) => write(e.target.value)}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
@@ -136,7 +139,7 @@ export function RichText({
   text,
   files,
   open,
-}: Omit<Props, "path" | "refresh"> & { text: string }) {
+}: Omit<Props, "path" | "refresh" | "editorFont"> & { text: string }) {
   const source = text
     .replace(/^\$\$([^\n$]+)\$\$[ \t]*$/gm, (_, body) =>
       ["$$", body, "$$"].join("\n"),
@@ -251,6 +254,7 @@ export function Reader({
   files,
   open,
   refresh,
+  editorFont,
   meta,
 }: Props & { meta: React.ReactNode }) {
   const [editing, setEdit] = useState(false);
@@ -284,6 +288,7 @@ export function Reader({
           files={files}
           open={open}
           refresh={refresh}
+          editorFont={editorFont}
           editing={editing}
           onDone={() => setEdit(false)}
         />

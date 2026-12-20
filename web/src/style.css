@@ -642,3 +642,46 @@ article details.callout[open] summary::before {
   color: var(--issue-text);
   background: var(--issue-bg);
 }
+.cfg {
+  position: fixed;
+  z-index: 20;
+  top: 60px;
+  right: 18px;
+  width: 224px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px var(--shadow-pop);
+}
+.cfg label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cfg select {
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+}
+.cfgrow {
+  display: flex;
+  gap: 4px;
+}
+.cfgrow button {
+  flex: 1;
+  font-size: 12px;
+  padding: 5px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.cfgrow button.on {
+  color: var(--on-accent);
+  background: var(--accent);
+}
