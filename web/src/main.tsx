@@ -1,0 +1,759 @@
+import { createRoot } from "react-dom/client";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import {
+  DockviewReact,
+  themeLight,
+  type DockviewApi,
+  type IDockviewPanelProps,
+} from "dockview-react";
+import {
+  LibraryBig,
+  House,
+  CalendarDays,
+  MessagesSquare,
+  Search,
+  Files,
+  Upload,
+  Camera,
+  RotateCcw,
+  Columns2,
+  FolderOpen,
+  NotebookPen,
+  FileText,
+  ImageIcon,
+  Paperclip,
+  ChevronRight,
+  X,
+} from "lucide-react";
+import { Reader, base, kind } from "./Reader";
+import "dockview-react/dist/styles/dockview.css";
+import "./style.css";
+import { Agent, useChat, uploadFile } from "./Agent";
+
+import { Schedule, Metadata, MASTERY, type Summary } from "./Schedule";
+const small = matchMedia("(max-width: 720px)");
+type Index = { id: string; files: string[]; overview: Summary };
+type Board = Index & {
+  open: (path: string, anchor?: string) => void;
+  recent: string[];
+  go: (p: "home" | "planner") => void;
+  chat: ReturnType<typeof useChat>;
+  upload: () => void;
+  refresh: () => void;
+};
+const Vault = createContext<Board>(null!);
+const types = {
+  note: NotebookPen,
+  pdf: FileText,
+  image: ImageIcon,
+  other: Paperclip,
+};
+
+const WORK_DIRS = new Set([
+  "Inbox",
+  "Templates",
+  "DDL",
+  "规划",
+  "00-Inbox",
+  "99-Templates",
+  "模板",
+  "99-模板",
+]);
+const pretty = (seg: string) => seg.replace(/^\d{1,2}-/, "");
+const natural = (a: string, b: string) =>
+  a.localeCompare(b, "zh-Hans-CN", { numeric: true });
+const isMeta = (p: string) => /^_(index|course)\.md$/.test(base(p));
+
+type TreeNode = {
+  seg: string;
+  path: string;
+  dirs: Map<string, TreeNode>;
+  files: string[];
+};
+
+function buildTree(paths: string[]): TreeNode {
+  const root: TreeNode = { seg: "", path: "", dirs: new Map(), files: [] };
+  for (const p of paths) {
+    const parts = p.split("/");
+    let node = root;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const path = parts.slice(0, i + 1).join("/");
+      let child = node.dirs.get(parts[i]);
+      if (!child) {
+        child = { seg: parts[i], path, dirs: new Map(), files: [] };
+        node.dirs.set(parts[i], child);
+      }
+      node = child;
+    }
+    node.files.push(p);
+  }
+  return root;
+}
+
+// Open a details section on first render, then leave it to the user.
+function openOnce(el: HTMLDetailsElement | null) {
+  if (el && !el.dataset.init) {
+    el.open = true;
+    el.dataset.init = "1";
+  }
+}
+
+function FileRow({
+  path,
+  depth,
+  openFile,
+  overview,
+}: {
+  path: string;
+  depth: number;
+  openFile: (p: string) => void;
+  overview: Summary;
+}) {
+  const Icon = types[kind(path)];
+  const m = overview.notes[path]?.mastery;
+  return (
+    <button
+      className={"file " + kind(path) + (m != null ? " m" + m : "")}
+      style={{ paddingLeft: 25 + depth * 14 }}
+      title={path + (m != null ? " · 掌握 " + MASTERY[m] : "")}
+      onClick={() => openFile(path)}
+    >
+      <Icon />
+      <span>
+        {isMeta(path) ? (overview.notes[path]?.title ?? base(path)) : base(path)}
+      </span>
+    </button>
+  );
+}
+
+function DirNode({
+  node,
+  depth,
+  openFile,
+  overview,
+  forceOpen,
+}: {
+  node: TreeNode;
+  depth: number;
+  openFile: (p: string) => void;
+  overview: Summary;
+  forceOpen: boolean;
+}) {
+  const meta = node.files
+    .filter(isMeta)
+    .sort((a, b) => natural(base(a), base(b)));
+  const index =
+    meta.find((f) => base(f) === "_index.md") ??
+    meta.find((f) => base(f) === "_course.md");
+  const dirs = Array.from(node.dirs.values()).sort((a, b) =>
+    natural(a.seg, b.seg),
+  );
+  const files = node.files
+    .filter((f) => !isMeta(f))
+    .sort((a, b) => natural(base(a), base(b)));
+  const label = index
+    ? (overview.notes[index]?.title ?? pretty(node.seg))
+    : pretty(node.seg);
+  return (
+    <details
+      className="tdir"
+      open={forceOpen || undefined}
+      ref={forceOpen ? undefined : openOnce}
+    >
+      <summary title={node.path}>
+        <ChevronRight />
+        <FolderOpen />
+        {label}
+      </summary>
+      {meta.map((f) => (
+        <FileRow key={f} path={f} depth={depth + 1} openFile={openFile} overview={overview} />
+      ))}
+      {dirs.map((d) => (
+        <DirNode
+          key={d.path}
+          node={d}
+          depth={depth + 1}
+          openFile={openFile}
+          overview={overview}
+          forceOpen={forceOpen}
+        />
+      ))}
+      {files.map((f) => (
+        <FileRow key={f} path={f} depth={depth + 1} openFile={openFile} overview={overview} />
+      ))}
+    </details>
+  );
+}
+
+function Explorer() {
+  const { files, open: openFile, overview } = useContext(Vault);
+  const [query, set] = useState("");
+  const results = query
+    ? files.filter((p) => p.toLowerCase().includes(query.toLowerCase()))
+    : files;
+  const content: string[] = [];
+  const work: string[] = [];
+  const loose: string[] = [];
+  for (const p of results) {
+    const slash = p.indexOf("/");
+    if (slash < 0) loose.push(p);
+    else if (WORK_DIRS.has(p.slice(0, slash))) work.push(p);
+    else content.push(p);
+  }
+  const search = !!query;
+  return (
+    <div className="explorer">
+      <div className="row">
+        <strong>文件库</strong>
+        <small>{files.length}</small>
+        <i />
+      </div>
+      <label className="search">
+        <Search />
+        <input
+          aria-label="搜索文件"
+          placeholder="搜索文件或章节"
+          value={query}
+          onChange={(e) => set(e.target.value)}
+        />
+      </label>
+      <div className="list">
+        {!results.length && (
+          <p>{query ? "没有匹配的文件" : "上传一份笔记或课件开始学习。"}</p>
+        )}
+        {content.length > 0 && (
+          <DirNode
+            node={buildTree(content)}
+            depth={0}
+            openFile={openFile}
+            overview={overview}
+            forceOpen={search}
+          />
+        )}
+        {loose.length > 0 && (
+          <details
+            className="tdir"
+            open={search || undefined}
+            ref={search ? undefined : openOnce}
+          >
+            <summary title="/">
+              <ChevronRight />
+              <FolderOpen />
+              根目录文件
+            </summary>
+            {[...loose]
+              .sort((a, b) => natural(base(a), base(b)))
+              .map((f) => (
+                <FileRow key={f} path={f} depth={1} openFile={openFile} overview={overview} />
+              ))}
+          </details>
+        )}
+        {work.length > 0 && (
+          <details
+            className="tdir"
+            open={search || undefined}
+            ref={search ? undefined : openOnce}
+          >
+            <summary title="工作目录">
+              <ChevronRight />
+              <FolderOpen />
+              工作目录
+              <small>{work.length}</small>
+            </summary>
+            <DirNode
+              node={buildTree(work)}
+              depth={1}
+              openFile={openFile}
+              overview={overview}
+              forceOpen={search}
+            />
+          </details>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Viewer({ params }: { params: { path: string; anchor?: string } }) {
+  const { files, open, overview, refresh } = useContext(Vault);
+  return (
+    <Reader
+      meta={
+        <Metadata path={params.path} overview={overview} open={open} refresh={refresh} />
+      }
+      anchor={params.anchor}
+      path={params.path}
+      files={files}
+      open={open}
+      refresh={refresh}
+    />
+  );
+}
+
+function Start() {
+  const { files, open, upload } = useContext(Vault);
+  return (
+    <div className="start">
+      <div className="cover">
+        <LibraryBig />
+      </div>
+      <h1>{files.length ? "选择一份资料，开始阅读" : "从第一份资料开始"}</h1>
+      <p>笔记、课件和题目图片都可以在这里打开。</p>
+      {files.length ? (
+        <button className="action" onClick={() => open(files[0])}>
+          打开 {base(files[0])}
+        </button>
+      ) : (
+        <button className="action" onClick={upload}>
+          上传文件
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AgentPanel() {
+  const v = useContext(Vault);
+  return <Agent {...v} />;
+}
+function Home() {
+  return <Schedule {...useContext(Vault)} page="home" />;
+}
+function Planner() {
+  return <Schedule {...useContext(Vault)} page="planner" />;
+}
+const components = {
+  home: Home,
+  planner: Planner,
+  agent: AgentPanel,
+  explorer: Explorer,
+  viewer: (p: IDockviewPanelProps) => (
+    <Viewer params={{ path: p.params.path, anchor: p.params.anchor }} />
+  ),
+  start: Start,
+};
+function draw(api: DockviewApi, files: string[], useHome: boolean) {
+  api.clear();
+  api.addPanel({
+    id: "files",
+    title: "目录",
+    component: "explorer",
+    initialWidth: 320,
+  });
+  if (useHome)
+    api.addPanel({
+      id: "home",
+      title: "首页",
+      component: "home",
+      position: { referencePanel: "files", direction: "right" },
+    });
+  else {
+    const path = files.find((x) => kind(x) === "note") ?? files[0];
+    api.addPanel({
+      id: path ? "doc:" + path : "start",
+      title: path ? base(path) : "阅读",
+      component: path ? "viewer" : "start",
+      params: { path },
+      position: { referencePanel: "files", direction: "right" },
+    });
+  }
+  api.getPanel("files")?.api.setSize({ width: 320 });
+}
+
+function App() {
+  const [vault, set] = useState<Index>();
+  const [mobile, resize] = useState(small.matches);
+  const [current, show] = useState("");
+  const [anchor, locate] = useState("");
+  const [inChat, chooseChat] = useState(false);
+  const [page, navigate] = useState<"home" | "planner" | null>(null);
+  const [recent, remember] = useState<string[]>([]);
+  const started = useRef(false);
+  const chat = useChat();
+  function go(to: "home" | "planner") {
+    chooseChat(false);
+    navigate(to);
+    show("");
+    const a = api.current;
+    if (!a) return;
+    if (a.hasMaximizedGroup()) a.exitMaximizedGroup();
+    const tab = a.getPanel(to);
+    if (tab) {
+      tab.api.setActive();
+      return;
+    }
+    const ref = a.panels.find((p) => p.id !== "files" && p.id !== "agent");
+    a.addPanel({
+      id: to,
+      title: to === "home" ? "首页" : "规划",
+      component: to,
+      position: ref
+        ? { referencePanel: ref.id, direction: "within" }
+        : a.getPanel("files")
+          ? { referencePanel: "files", direction: "right" }
+          : undefined,
+    });
+  }
+  function hasBoard(s: Summary) {
+    return (
+      !!s.events.length ||
+      Object.values(s.notes).some(
+        (n) => n.view === "course" || n.view === "plan" || n.view === "exam",
+      )
+    );
+  }
+
+  function chatPane() {
+    const a = api.current;
+    navigate(null);
+    chooseChat(true);
+    if (!a) return;
+    if (a.hasMaximizedGroup()) a.exitMaximizedGroup();
+    const old = a.getPanel("agent");
+    if (old) {
+      old.api.setActive();
+      return;
+    }
+    a.addPanel({
+      id: "agent",
+      title: "Agent",
+      component: "agent",
+      initialWidth: 390,
+      position: a.activePanel
+        ? { referencePanel: a.activePanel.id, direction: "right" }
+        : undefined,
+    });
+    a.getPanel("agent")?.api.setSize({ width: 390 });
+  }
+  const [msg, notice] = useState("");
+  const [busy, loading] = useState(false);
+  const api = useRef<DockviewApi | undefined>(undefined);
+  // Sticky widths for the edge panels: sash drags update them, structural
+  // changes (drag splits) snap them back.
+  const edge = useRef({ files: 320, agent: 390 });
+  function rememberEdges(a: DockviewApi) {
+    const f = a.getPanel("files");
+    if (f) edge.current.files = Math.min(520, Math.max(220, f.api.width));
+    const g = a.getPanel("agent");
+    if (g) edge.current.agent = Math.min(560, Math.max(280, g.api.width));
+  }
+  function pinEdges(a: DockviewApi) {
+    a.getPanel("files")?.api.setSize({ width: edge.current.files });
+    a.getPanel("agent")?.api.setSize({ width: edge.current.agent });
+  }
+  const input = useRef<HTMLInputElement>(null),
+    camera = useRef<HTMLInputElement>(null);
+  const key = "studyboard.layout.1." + vault?.id;
+  async function refresh() {
+    try {
+      const r = await fetch("/api/files");
+      if (!r.ok) throw Error();
+      const v: Index = await r.json();
+      if (!started.current) {
+        started.current = true;
+        if (small.matches && hasBoard(v.overview)) navigate("home");
+        try {
+          const recent = JSON.parse(
+            localStorage.getItem("sb.read." + v.id) || "[]",
+          );
+          if (Array.isArray(recent))
+            remember(recent.filter((f) => v.files.includes(f)));
+        } catch {}
+      }
+      set(v);
+      return v;
+    } catch {
+      notice("无法读取文件库，请检查服务后刷新。");
+    }
+  }
+  useEffect(() => {
+    refresh();
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 60000);
+    const focus = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener("visibilitychange", focus);
+    const change = () => {
+      const active = api.current?.activePanel;
+      if (active) {
+        navigate(
+          active.id === "home" || active.id === "planner" ? active.id : null,
+        );
+        chooseChat(active.id === "agent");
+        locate(active.params?.anchor || "");
+        show(active.params?.path || "");
+      }
+      api.current = undefined;
+      resize(small.matches);
+    };
+    small.addEventListener("change", change);
+    return () => {
+      small.removeEventListener("change", change);
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", focus);
+    };
+  }, []);
+  function open(path: string, anchor = "") {
+    chooseChat(false);
+    navigate(null);
+    const reads = [path, ...recent.filter((f) => f !== path)].slice(0, 8);
+    remember(reads);
+    try {
+      localStorage.setItem("sb.read." + vault?.id, JSON.stringify(reads));
+    } catch {}
+    locate(anchor);
+    show(path);
+    const a = api.current;
+    if (!a) return;
+    if (a.hasMaximizedGroup()) a.exitMaximizedGroup();
+    const id = "doc:" + path;
+    const old = a.getPanel(id);
+    if (old) {
+      old.api.updateParameters({ path, anchor });
+      old.api.setActive();
+      return;
+    }
+    const ref = a.panels.find((p) => p.id !== "files" && p.id !== "agent");
+    a.addPanel({
+      id,
+      title: base(path),
+      component: "viewer",
+      params: { path, anchor },
+      position: ref
+        ? { referencePanel: ref.id, direction: "within" }
+        : a.getPanel("files")
+          ? { referencePanel: "files", direction: "right" }
+          : undefined,
+    });
+    a.getPanel("start")?.api.close();
+  }
+  function explorer() {
+    navigate(null);
+    chooseChat(false);
+    const a = api.current;
+    if (!a) {
+      show("");
+      return;
+    }
+    const old = a.getPanel("files");
+    if (old) old.api.setActive();
+    else
+      a.addPanel({
+        id: "files",
+        title: "目录",
+        component: "explorer",
+        position: a.activePanel
+          ? { referencePanel: a.activePanel.id, direction: "left" }
+          : undefined,
+        initialWidth: 320,
+      });
+  }
+  async function upload(list: FileList | null) {
+    const files = Array.from(list ?? []);
+    if (!files.length || busy) return;
+    loading(true);
+    let first = "";
+    try {
+      for (const f of files) {
+        const path = await uploadFile(f);
+        first ||= path;
+      }
+      notice("已保存 " + files.length + " 份文件到 Inbox");
+    } catch (e) {
+      notice(String(e));
+    } finally {
+      await refresh();
+      loading(false);
+      if (first) open(first);
+    }
+  }
+  useEffect(() => {
+    const paste = (e: ClipboardEvent) => {
+      if (e.clipboardData?.files.length) {
+        e.preventDefault();
+        upload(e.clipboardData.files);
+      }
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  });
+  if (!vault) return <div className="start">{msg || "正在读取文件库…"}</div>;
+  return (
+    <Vault.Provider
+      value={{
+        ...vault,
+        recent,
+        go,
+        chat,
+        open,
+        upload: () => input.current?.click(),
+        refresh,
+      }}
+    >
+      <header>
+        <b>
+          <LibraryBig />
+        </b>
+        <strong>StudyBoard</strong>
+        <em>学习工作区</em>
+        <nav>
+          <button title="首页" onClick={() => go("home")}>
+            <House />
+            <span>首页</span>
+          </button>
+          <button title="规划" onClick={() => go("planner")}>
+            <CalendarDays />
+            <span>规划</span>
+          </button>
+        </nav>
+        <i />
+        <button title="Agent" onClick={chatPane}>
+          <MessagesSquare />
+          Agent
+        </button>
+        <button title="打开目录" onClick={explorer}>
+          <Files />
+          <span>目录</span>
+        </button>
+        <button
+          title="上传资料"
+          onClick={() => input.current?.click()}
+          disabled={busy}
+        >
+          <Upload />
+          <span>{busy ? "上传中" : "上传"}</span>
+        </button>
+        {mobile ? (
+          <button title="拍照" onClick={() => camera.current?.click()}>
+            <Camera />
+          </button>
+        ) : (
+          <>
+            <button
+              title="向右拆分当前文档"
+              onClick={() => {
+                const a = api.current,
+                  p = a?.activePanel;
+                if (!a || !p || !p.params?.path) {
+                  notice("请先选中一份打开的资料");
+                  return;
+                }
+                a.addPanel({
+                  id: crypto.randomUUID(),
+                  title: p.title,
+                  component: "viewer",
+                  params: { path: p.params.path },
+                  position: { referencePanel: p.id, direction: "right" },
+                });
+              }}
+            >
+              <Columns2 />
+            </button>
+            <button
+              title="重置布局"
+              onClick={() =>
+                api.current &&
+                draw(api.current, vault.files, hasBoard(vault.overview))
+              }
+            >
+              <RotateCcw />
+            </button>
+          </>
+        )}
+      </header>
+      <input
+        ref={input}
+        type="file"
+        hidden
+        multiple
+        onChange={(e) => {
+          upload(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={camera}
+        type="file"
+        hidden
+        capture="environment"
+        accept="image/*"
+        onChange={(e) => {
+          upload(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <main
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes("Files")) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (e.dataTransfer.files.length) {
+            e.preventDefault();
+            upload(e.dataTransfer.files);
+          }
+        }}
+      >
+        {mobile ? (
+          inChat ? (
+            <AgentPanel />
+          ) : page === "home" ? (
+            <Home />
+          ) : page === "planner" ? (
+            <Planner />
+          ) : current ? (
+            <Viewer key={current} params={{ path: current, anchor }} />
+          ) : (
+            <Explorer />
+          )
+        ) : (
+          <DockviewReact
+            theme={themeLight}
+            disableFloatingGroups
+            components={components}
+            watermarkComponent={Start}
+            onReady={({ api: a }) => {
+              let quiet = Date.now() + 800;
+              api.current = a;
+              try {
+                const saved = localStorage.getItem(key);
+                if (saved) a.fromJSON(JSON.parse(saved));
+              } catch {
+                a.clear();
+              }
+              if (!a.panels.length)
+                draw(a, vault.files, hasBoard(vault.overview));
+              if (inChat) chatPane();
+              else if (page) go(page);
+              else if (current) open(current, anchor);
+              else if (a.activePanel?.params?.path)
+                show(a.activePanel.params.path);
+              pinEdges(a);
+
+              a.onDidAddGroup(() => {
+                quiet = Date.now() + 600;
+                pinEdges(a);
+              });
+              a.onDidAddPanel(() => pinEdges(a));
+              a.onDidLayoutChange(() => {
+                if (a !== api.current) return;
+                if (Date.now() > quiet) rememberEdges(a);
+                try {
+                  localStorage.setItem(key, JSON.stringify(a.toJSON()));
+                } catch {}
+              });
+            }}
+          />
+        )}
+      </main>
+      {msg && (
+        <button className="toast" onClick={() => notice("")}>
+          {msg}
+          <X />
+        </button>
+      )}
+    </Vault.Provider>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
