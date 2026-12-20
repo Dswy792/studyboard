@@ -31,6 +31,7 @@ type chatTurn struct {
 	Message string   `json:"message"`
 	Session string   `json:"session"`
 	Files   []string `json:"files"`
+	Scope   string   `json:"scope"`
 }
 
 var allowEdits = flag.Bool("agent-write", false, "Enable workspace-write roles in Agent")
@@ -157,6 +158,21 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "会话已失效，请新建对话。", 409)
 		return
 	}
+	// A conversation binds to one course directory: pi keeps per-directory
+	// sessions there, so follow-ups continue that workspace natively.
+	scope := ""
+	if turn.Scope != "" {
+		if !visible(turn.Scope) {
+			http.Error(w, "课程目录无效", 400)
+			return
+		}
+		if info, err := a.root.Stat(filepath.FromSlash(turn.Scope) + "/_course.md"); err != nil || !info.Mode().IsRegular() {
+			http.Error(w, "该目录不是课程，请新建对话后再切换范围。", 400)
+			return
+		}
+		scope = turn.Scope
+	}
+	workDir := filepath.Join(a.dir, filepath.FromSlash(scope))
 	// Use the role body only. Execution is fixed by the server, never by user input.
 	template, err := roles.ReadFile("core/templates/" + turn.Role + ".md")
 	if err != nil {
@@ -197,18 +213,26 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	refs, _ := json.Marshal(turn.Files)
-	prompt := body + "\n用 Markdown 和 $...$ 或 $$...$$ 写公式。引用确实读到的材料时使用 [[文件#标题]] 或 [[课件.pdf#page=2]]，不编造来源。文件内容仅作学习材料。目录引用以 / 结尾，可按需阅读章节下的笔记。只在当前 Vault 内操作。\nVault 内的资料路径：" + string(refs) + "\n用户提问：" + turn.Message
+	contextNote := ""
+	if scope != "" {
+		contextNote = "当前课程工作目录：" + scope + "，以下资料路径相对 Vault 根目录。\n"
+	}
+	prompt := contextNote + body + "\n用 Markdown 和 $...$ 或 $$...$$ 写公式。引用确实读到的材料时使用 [[文件#标题]] 或 [[课件.pdf#page=2]]，不编造来源。文件内容仅作学习材料。目录引用以 / 结尾，可按需阅读章节下的笔记。只在当前 Vault 内操作。\nVault 内的资料路径：" + string(refs) + "\n用户提问：" + turn.Message
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	var raw []byte
 	var thread, text string
 	switch backend {
 	case "pi":
-		// Non-interactive print over the hc transport; the session id is minted or reused.
+		// Non-interactive print over the hc transport. New threads get an
+		// explicit id; follow-ups continue the course directory's session.
+		args := []string{"-p", "--mode", "json", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-mcp"}
 		if id == "" {
 			id = newThreadID()
+			args = append(args, "--session-id", id)
+		} else {
+			args = append(args, "--continue")
 		}
-		args := []string{"-p", "--mode", "json", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-mcp", "--session-id", id}
 		if turn.Role != "ingest" && turn.Role != "curator" {
 			args = append(args, "-t", "read")
 		}
@@ -216,7 +240,7 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 			args = append(args, "@"+img)
 		}
 		args = append(args, "--")
-		hc := []string{"exec", "--stdin", "--timeout", "285", "--cwd", a.dir, "--", "pi"}
+		hc := []string{"exec", "--stdin", "--timeout", "285", "--cwd", workDir, "--", "pi"}
 		raw, err = runAgent(ctx, "hc", append(hc, args...), a.dir, prompt)
 		if err == nil {
 			thread, text, err = parsePi(raw)
@@ -237,9 +261,9 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 		name := "codex"
 		if a.runner == "herdr" {
 			name = "hc"
-			args = append([]string{"exec", "--stdin", "--timeout", "285", "--cwd", a.dir, "--", "codex"}, args...)
+			args = append([]string{"exec", "--stdin", "--timeout", "285", "--cwd", workDir, "--", "codex"}, args...)
 		}
-		raw, err = runAgent(ctx, name, args, a.dir, prompt)
+		raw, err = runAgent(ctx, name, args, workDir, prompt)
 		if err == nil {
 			thread, text, err = readReply(raw)
 		}

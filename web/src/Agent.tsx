@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { base, RichText } from "./Reader";
+import type { Summary } from "./Schedule";
 import "./agent.css";
 
 type Turn = { question: string; files: string[]; reply?: string };
@@ -26,6 +27,7 @@ export function useChat() {
   const [role, select] = useState("study");
   const [session, setSession] = useState("");
   const [turns, history] = useState<Turn[]>([]);
+  const [scope, setScope] = useState("");
   const [draft, write] = useState("");
   const [refs, attach] = useState<string[]>([]);
   const [busy, status] = useState("");
@@ -82,7 +84,7 @@ export function useChat() {
       const r = await fetch("/api/agent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session, message: question, files: refs, role }),
+        body: JSON.stringify({ session, message: question, files: refs, role, scope }),
       });
       if (!r.ok) throw Error(await r.text());
       const data = await r.json();
@@ -111,6 +113,8 @@ export function useChat() {
     busy,
     error,
     problem,
+    scope,
+    setScope,
     reset,
     addFiles,
     send,
@@ -119,10 +123,11 @@ export function useChat() {
 type Props = {
   chat: ReturnType<typeof useChat>;
   files: string[];
+  overview: Summary;
   refresh: () => void;
   open: (path: string, anchor?: string) => void;
 };
-export function Agent({ chat: c, files, refresh, open }: Props) {
+export function Agent({ chat: c, files, overview, refresh, open }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const upload = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null),
@@ -176,9 +181,16 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
     const [path, ...a] = f.split("#");
     open(path, a.join("#"));
   }
+  const courses = Object.values(overview.notes)
+    .filter((n) => n.view === "course")
+    .map((n) => ({ dir: n.path.replace(/\/_course\.md$/i, ""), title: n.title }));
   function choose(path: string) {
     if (c.refs.length >= 12) return;
     c.attach([...c.refs, path]);
+    if (!c.scope) {
+      const hit = courses.find((k) => path.startsWith(k.dir + "/"));
+      if (hit) c.setScope(hit.dir);
+    }
     c.write(c.draft.slice(0, c.draft.lastIndexOf("@")));
     input.current?.focus();
   }
@@ -195,6 +207,19 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
       }}
     >
       <div className="rolebar">
+        <select
+          aria-label="课程范围"
+          disabled={controlsDisabled || !!c.session}
+          value={c.scope}
+          onChange={(e) => c.setScope(e.target.value)}
+        >
+          <option value="">整个 Vault</option>
+          {courses.map((k) => (
+            <option key={k.dir} value={k.dir}>
+              {k.title}
+            </option>
+          ))}
+        </select>
         {c.editable ? (
           <select
             aria-label="选择角色"
@@ -210,6 +235,14 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
           <strong>学习问答</strong>
         )}
         <i />
+        {c.session && (
+          <span
+            className="live"
+            title="会话绑定当前课程目录，后续提问经 --continue 续接"
+          >
+            已延续
+          </span>
+        )}
         <button title="新建对话" disabled={controlsDisabled} onClick={c.reset}>
           <Plus />
           新对话

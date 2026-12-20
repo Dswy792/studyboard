@@ -147,3 +147,10 @@ article[data-missing]:before {
   color: var(--accent-text);
   font-size: 14px;
 }
+.live {
+  font-size: 11px;
+  color: var(--ok-text);
+  background: var(--ok-bg);
+  padding: 2px 8px;
+  border-radius: 5px;
+}
