@@ -9,10 +9,12 @@ import {
   BookOpen,
   GraduationCap,
   AlarmClock,
+  ChevronLeft,
   ChevronRight,
   MapPin,
   NotebookPen,
   FolderOpen,
+  X,
 } from "lucide-react";
 import { base } from "./Reader";
 import "./schedule.css";
@@ -376,7 +378,98 @@ const categories = [
   ["exam", "考试"],
   ["done", "已完成"],
 ];
-function Timeline({ overview: s, open }: Props) {
+const chipLabel = (e: Event) => (e.clock ? e.clock + " " : "") + e.title;
+const chipClass = (e: Event) =>
+  e.kind === "exam"
+    ? "exam"
+    : e.state === "overdue" || e.state === "missed"
+      ? "overdue"
+      : e.done
+        ? "done"
+        : e.kind === "deadline"
+          ? "deadline"
+          : "plain";
+
+function MonthCalendar({
+  s,
+  picked,
+  pick,
+}: {
+  s: Summary;
+  picked: string;
+  pick: (d: string) => void;
+}) {
+  const [cursor, setCur] = useState(s.today.slice(0, 7));
+  const first = new Date(cursor + "-01T12:00:00");
+  const lead = (first.getDay() + 6) % 7;
+  const total = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const byDay = new Map<string, Event[]>();
+  for (const e of s.events) {
+    const list = byDay.get(e.day) ?? [];
+    list.push(e);
+    byDay.set(e.day, list);
+  }
+  const shift = (n: number) => {
+    const d = new Date(first.getFullYear(), first.getMonth() + n, 1);
+    setCur(d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"));
+  };
+  return (
+    <section className="cal">
+      <div className="calhead">
+        <h2>日历</h2>
+        <small>
+          {first.getFullYear()}年{first.getMonth() + 1}月
+        </small>
+        <i />
+        <button title="上个月" onClick={() => shift(-1)}>
+          <ChevronLeft />
+        </button>
+        <button onClick={() => setCur(s.today.slice(0, 7))}>今天</button>
+        <button title="下个月" onClick={() => shift(1)}>
+          <ChevronRight />
+        </button>
+      </div>
+      <div className="calgrid">
+        {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
+          <span className="dow" key={d}>
+            {d}
+          </span>
+        ))}
+        {Array.from({ length: lead }, (_, i) => (
+          <span key={"lead" + i} className="calcell dim" />
+        ))}
+        {Array.from({ length: total }, (_, i) => {
+          const iso = cursor + "-" + String(i + 1).padStart(2, "0");
+          const list = byDay.get(iso) ?? [];
+          const show = list.filter((e) => e.state !== "done" || e.kind === "exam");
+          const extra = show.length - 3;
+          return (
+            <button
+              key={iso}
+              className={
+                "calcell" +
+                (iso === s.today ? " today" : "") +
+                (iso === picked ? " picked" : "")
+              }
+              title={show.map(chipLabel).join("\n")}
+              onClick={() => pick(iso)}
+            >
+              <span className="d">{i + 1}</span>
+              {show.slice(0, 3).map((e, j) => (
+                <span key={j} className={"calchip " + chipClass(e)}>
+                  {chipLabel(e)}
+                </span>
+              ))}
+              {extra > 0 && <span className="calmore">+{extra}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Timeline({ overview: s, open, picked, clearPick }: Props & { picked: string; clearPick: () => void }) {
   const [type, select] = useState("all");
   const [course, filter] = useState("");
   const courses = Array.from(
@@ -384,6 +477,7 @@ function Timeline({ overview: s, open }: Props) {
   );
   const filtered = s.events.filter(
     (e) =>
+      (!picked || e.day === picked) &&
       (!course || course === e.course) &&
       (type === "done"
         ? e.done || e.state === "past"
@@ -431,6 +525,14 @@ function Timeline({ overview: s, open }: Props) {
           ))}
         </select>
       </div>
+      {picked && (
+        <div className="pickbar">
+          <span>
+            只看 {short(picked)} · {weekday(picked)}
+          </span>
+          <button onClick={clearPick}>显示全部</button>
+        </div>
+      )}
       {!filtered.length && <Empty>当前筛选下没有安排。</Empty>}
       {groups.map(([key, events]) => {
         const name =
@@ -484,6 +586,7 @@ function Timeline({ overview: s, open }: Props) {
   );
 }
 export function Schedule(p: Props & { page: "home" | "planner" }) {
+  const [picked, setPicked] = useState("");
   const d = p.overview.today;
   return (
     <div className="schedule">
@@ -497,7 +600,18 @@ export function Schedule(p: Props & { page: "home" | "planner" }) {
             <h1>{p.page === "home" ? "复习总览" : "复习规划"}</h1>
           </div>
         </div>
-        {p.page === "home" ? <Dashboard {...p} /> : <Timeline {...p} />}
+        {p.page === "planner" && (
+          <MonthCalendar
+            s={p.overview}
+            picked={picked}
+            pick={(day) => setPicked(day === picked ? "" : day)}
+          />
+        )}
+        {p.page === "home" ? (
+          <Dashboard {...p} />
+        ) : (
+          <Timeline {...p} picked={picked} clearPick={() => setPicked("")} />
+        )}
       </div>
     </div>
   );

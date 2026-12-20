@@ -378,3 +378,140 @@
 .meterr {
   color: var(--danger-text);
 }
+.cal {
+  margin: 4px 0 34px;
+}
+.calhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.calhead h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.calhead small {
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+.calhead button {
+  padding: 4px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--btn-soft);
+  font-size: 12px;
+}
+.calhead button svg {
+  width: 13px;
+  height: 13px;
+}
+.calgrid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.calgrid .dow {
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
+  padding: 2px 0 6px;
+}
+.calcell {
+  min-height: 62px;
+  border: 1px solid var(--row-line);
+  border-radius: 8px;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  overflow: hidden;
+  background: transparent;
+}
+.calcell .d {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.calcell.dim {
+  border-color: transparent;
+  pointer-events: none;
+}
+.calcell.today {
+  border-color: var(--accent-text);
+}
+.calcell.today .d {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.calcell.picked {
+  background: var(--light);
+}
+.calcell:hover {
+  background: var(--code-bg);
+}
+.calchip {
+  font-size: 11px;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.calchip.exam {
+  color: var(--ok-text);
+  background: var(--ok-bg);
+  font-weight: 600;
+}
+.calchip.overdue {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+.calchip.deadline {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+}
+.calchip.done {
+  color: var(--muted-2);
+  background: var(--code-bg);
+  text-decoration: line-through;
+}
+.calchip.plain {
+  color: var(--text-soft);
+  background: var(--code-bg);
+}
+.calmore {
+  font-size: 11px;
+  color: var(--muted);
+  padding-left: 6px;
+}
+.pickbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--accent-text);
+}
+.pickbar button {
+  font-size: 12px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+}
+@container (max-width: 470px) {
+  .calcell {
+    min-height: 40px;
+    padding: 3px 4px;
+  }
+  .calchip {
+    font-size: 10px;
+  }
+}
