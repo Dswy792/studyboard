@@ -153,7 +153,7 @@ function FileRow({
   return (
     <button
       className={"file " + kind(path) + (m != null ? " m" + m : "")}
-      style={{ paddingLeft: 25 + depth * 14 }}
+      style={{ paddingLeft: 19 + depth * 14 }}
       title={path + (m != null ? " · 掌握 " + MASTERY[m] : "")}
       onClick={() => openFile(path)}
     >
@@ -184,7 +184,7 @@ function DirNode({
     node.files.find((f) => base(f) === "_index.md") ??
     node.files.find((f) => base(f) === "_course.md");
   const label = index
-    ? (overview.notes[index]?.title ?? pretty(node.seg))
+    ? pretty(overview.notes[index]?.title ?? pretty(node.seg))
     : pretty(node.seg);
   return (
     <details
@@ -192,7 +192,7 @@ function DirNode({
       open={forceOpen || undefined}
       ref={forceOpen ? undefined : openOnce}
     >
-      <summary title={node.path}>
+      <summary title={node.path} style={{ paddingLeft: depth * 14 }}>
         <ChevronRight />
         <FolderOpen />
         {label}
@@ -251,15 +251,17 @@ function Explorer() {
         {!results.length && (
           <p>{query ? "没有匹配的文件" : "上传一份笔记或课件开始学习。"}</p>
         )}
-        {content.length > 0 && (
-          <DirNode
-            node={buildTree(content)}
-            depth={0}
-            openFile={openFile}
-            overview={overview}
-            forceOpen={search}
-          />
-        )}
+        {content.length > 0 &&
+          Array.from(buildTree(content).dirs.values()).map((d) => (
+            <DirNode
+              key={d.path}
+              node={d}
+              depth={0}
+              openFile={openFile}
+              overview={overview}
+              forceOpen={search}
+            />
+          ))}
         {loose.length > 0 && (
           <details
             className="tdir"
