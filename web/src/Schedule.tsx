@@ -23,6 +23,7 @@ export type Note = {
   title: string;
   course: string;
   path: string;
+  mtime?: number;
   view: string;
   chapter?: string;
   mastery?: number;
@@ -38,6 +39,7 @@ type Event = {
   kind: "exam" | "deadline" | "task";
   title: string;
   path: string;
+  at?: number;
   course: string;
   day: string;
   clock?: string;
@@ -89,12 +91,18 @@ function meter(n: Note) {
 function offset(n: number) {
   return n < 0 ? "已过期" : n === 0 ? "今天" : n === 1 ? "明天" : n + " 天后";
 }
-async function setMastery(path: string, value: number, refresh: () => void, fail: (m: string) => void) {
+async function setMastery(
+  path: string,
+  value: number,
+  mtime: number,
+  refresh: () => void,
+  fail: (m: string) => void,
+) {
   try {
     const r = await fetch("/api/notes/mastery", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, value }),
+      body: JSON.stringify({ path, value, mtime }),
     });
     if (!r.ok) throw new Error(await r.text());
     fail("");
@@ -138,11 +146,15 @@ function Row({
   open,
   today,
   compact = false,
+  onCheck,
+  busy,
 }: {
   e: Event;
   open: Props["open"];
   today: string;
   compact?: boolean;
+  onCheck?: (e: Event) => void;
+  busy?: boolean;
 }) {
   const Icon = e.done
     ? CheckCircle2
@@ -170,28 +182,39 @@ function Row({
           : e.kind === "deadline" || (e.due === e.day && e.due)
             ? "截止"
             : e.priority || "";
+  const checkable = e.kind === "task" && !!onCheck;
   return (
-    <button
-      className={"taskrow " + e.kind + " " + e.state}
-      onClick={() => open(e.path)}
-      title={"打开 " + e.path}
-    >
-      <Icon />
+    <div className={"taskrow " + e.kind + " " + e.state} title={"打开 " + e.path}>
+      {checkable ? (
+        <button
+          className="check"
+          disabled={busy}
+          title={e.done ? "标记未完成" : "标记完成"}
+          onClick={() => onCheck!(e)}
+        >
+          {e.done ? <CheckCircle2 /> : <Circle />}
+        </button>
+      ) : (
+        <Icon />
+      )}
       {e.clock && !compact && <time>{e.clock}</time>}
-      <div>
-        <strong>{e.title}</strong>
-        <div className="meta">
-          {e.course || base(e.path).replace(/\.md$/i, "")}
-          {showDue && !compact && " · " + short(e.due!) + " 截止"}
-          {compact && e.kind === "deadline" && e.clock && " · " + e.clock}
+      <button className="open" onClick={() => open(e.path)}>
+        <div>
+          <strong>{e.title}</strong>
+          <div className="meta">
+            {e.course || base(e.path).replace(/\.md$/i, "")}
+            {showDue && !compact && " · " + short(e.due!) + " 截止"}
+            {compact && e.kind === "deadline" && e.clock && " · " + e.clock}
+          </div>
         </div>
-      </div>
-      {detail && <span>{detail}</span>}
-    </button>
+        {detail && <span>{detail}</span>}
+      </button>
+    </div>
   );
 }
 
-function Dashboard({ overview: s, open, go, recent, files }: Props) {
+function Dashboard({ overview: s, open, go, recent, files, onCheck, busy }: Props & { onCheck?: (e: Event) => void; busy?: boolean }) {
+  const check = onCheck;
   const valid = s.events.filter((e) => !e.done && e.state !== "past");
   const exams = valid.filter((e) => e.kind === "exam");
   const tasks = s.events.filter(
@@ -279,7 +302,7 @@ function Dashboard({ overview: s, open, go, recent, files }: Props) {
         >
           {showBacklog || tasks.length ? (
             (showBacklog ? backlog.slice(0, 4) : tasks).map((e, i) => (
-              <Row key={i} e={e} open={open} today={s.today} />
+              <Row key={i} e={e} open={open} today={s.today} onCheck={check} busy={busy} />
             ))
           ) : (
             <Empty>今天没有安排任务。</Empty>
@@ -480,7 +503,7 @@ function MonthCalendar({
   );
 }
 
-function Timeline({ overview: s, open, picked, clearPick }: Props & { picked: string; clearPick: () => void }) {
+function Timeline({ overview: s, open, picked, clearPick, onCheck, busy }: Props & { picked: string; clearPick: () => void; onCheck?: (e: Event) => void; busy?: boolean }) {
   const [type, select] = useState("all");
   const [course, filter] = useState("");
   const courses = Array.from(
@@ -576,6 +599,8 @@ function Timeline({ overview: s, open, picked, clearPick }: Props & { picked: st
             {events.map((e, i) => (
               <Row
                 key={i}
+                onCheck={onCheck}
+                busy={busy}
                 e={
                   byDue && e.kind === "task"
                     ? {
@@ -598,6 +623,28 @@ function Timeline({ overview: s, open, picked, clearPick }: Props & { picked: st
 }
 export function Schedule(p: Props & { page: "home" | "planner" }) {
   const [picked, setPicked] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function check(e: Event) {
+    setBusy(true);
+    try {
+      const r = await fetch("/api/tasks/check", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: e.path,
+          at: e.at,
+          done: !e.done,
+          mtime: p.overview.notes[e.path]?.mtime ?? 0,
+        }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      p.refresh();
+    } catch {
+      p.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
   const d = p.overview.today;
   return (
     <div className="schedule">
@@ -620,9 +667,9 @@ export function Schedule(p: Props & { page: "home" | "planner" }) {
           />
         )}
         {p.page === "home" ? (
-          <Dashboard {...p} />
+          <Dashboard {...p} onCheck={check} busy={busy} />
         ) : (
-          <Timeline {...p} picked={picked} clearPick={() => setPicked("")} />
+          <Timeline {...p} picked={picked} clearPick={() => setPicked("")} onCheck={check} busy={busy} />
         )}
       </div>
     </div>
@@ -681,7 +728,7 @@ export function Metadata({
                   key={v}
                   title={MASTERY[v]}
                   className={v === n.mastery ? "on" : ""}
-                  onClick={() => setMastery(n.path, v, refresh, setErr)}
+                  onClick={() => setMastery(n.path, v, n.mtime ?? 0, refresh, setErr)}
                 >
                   {v}
                 </button>

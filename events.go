@@ -79,7 +79,11 @@ func (o *overview) collect(n *note, p properties, r rule, body []byte, now time.
 		if !entering || !ok {
 			return ast.WalkContinue, nil
 		}
-		seg := box.Parent().Lines().At(0)
+		parent := box.Parent()
+		if parent == nil || parent.Lines().Len() == 0 {
+			return ast.WalkContinue, nil
+		}
+		seg := parent.Lines().At(0)
 		line := strings.TrimSpace(string(seg.Value(body)))
 		if len(line) < 3 {
 			return ast.WalkContinue, nil
