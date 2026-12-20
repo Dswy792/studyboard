@@ -362,7 +362,7 @@ details[open] summary svg:first-child {
   white-space: nowrap;
 }
 .file.note svg {
-  color: var(--accent-text);
+  color: var(--muted-2);
 }
 .file.pdf svg {
   color: var(--icon-pdf);
@@ -380,10 +380,10 @@ details[open] summary svg:first-child {
   color: var(--icon-image);
 }
 .file.m3 svg {
-  color: var(--accent-text);
+  color: var(--green-line);
 }
 .file.m4 svg {
-  color: var(--ok-text);
+  color: var(--accent);
 }
 .action {
   padding: 11px 18px;

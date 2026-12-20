@@ -149,6 +149,7 @@ function FileRow({
 }) {
   const Icon = types[kind(path)];
   const m = overview.notes[path]?.mastery;
+  const label = base(path).replace(/\.md$/i, "");
   return (
     <button
       className={"file " + kind(path) + (m != null ? " m" + m : "")}
@@ -157,9 +158,7 @@ function FileRow({
       onClick={() => openFile(path)}
     >
       <Icon />
-      <span>
-        {isMeta(path) ? (overview.notes[path]?.title ?? base(path)) : base(path)}
-      </span>
+      <span>{label}</span>
     </button>
   );
 }
@@ -177,18 +176,13 @@ function DirNode({
   overview: Summary;
   forceOpen: boolean;
 }) {
-  const meta = node.files
-    .filter(isMeta)
-    .sort((a, b) => natural(base(a), base(b)));
-  const index =
-    meta.find((f) => base(f) === "_index.md") ??
-    meta.find((f) => base(f) === "_course.md");
   const dirs = Array.from(node.dirs.values()).sort((a, b) =>
     natural(a.seg, b.seg),
   );
-  const files = node.files
-    .filter((f) => !isMeta(f))
-    .sort((a, b) => natural(base(a), base(b)));
+  const files = node.files.filter((f) => !isMeta(f));
+  const index =
+    node.files.find((f) => base(f) === "_index.md") ??
+    node.files.find((f) => base(f) === "_course.md");
   const label = index
     ? (overview.notes[index]?.title ?? pretty(node.seg))
     : pretty(node.seg);
@@ -203,7 +197,8 @@ function DirNode({
         <FolderOpen />
         {label}
       </summary>
-      {meta.map((f) => (
+      {/* Own files sit directly under the label; folders follow. */}
+      {files.map((f) => (
         <FileRow key={f} path={f} depth={depth + 1} openFile={openFile} overview={overview} />
       ))}
       {dirs.map((d) => (
@@ -215,9 +210,6 @@ function DirNode({
           overview={overview}
           forceOpen={forceOpen}
         />
-      ))}
-      {files.map((f) => (
-        <FileRow key={f} path={f} depth={depth + 1} openFile={openFile} overview={overview} />
       ))}
     </details>
   );
