@@ -508,3 +508,23 @@
     font-size: 10px;
   }
 }
+.taskrow .check {
+  padding: 2px;
+}
+.taskrow .check svg {
+  width: 18px;
+  height: 18px;
+}
+.taskrow .open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0;
+  text-align: left;
+}
+.taskrow .open > div {
+  flex: 1;
+  min-width: 0;
+}

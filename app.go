@@ -44,18 +44,26 @@ func readRaw(root *os.Root, file string, limit int64) ([]byte, error) {
 	return data, err
 }
 
-// writeNote replaces a note's bytes and reports the new modification time.
+// writeNote replaces a note's bytes atomically (hidden temp file + rename
+// inside the same directory) and reports the new modification time.
 func writeNote(root *os.Root, file, text string) (int64, error) {
-	f, err := root.OpenFile(filepath.FromSlash(file), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
+	slash := filepath.FromSlash(file)
+	tmp := filepath.Join(filepath.Dir(slash), "."+filepath.Base(slash)+".tmp")
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
 	if err != nil {
 		return 0, errors.New("无法写入文件")
 	}
 	_, werr := f.WriteString(text)
 	cerr := f.Close()
 	if werr != nil || cerr != nil {
+		root.Remove(tmp)
 		return 0, errors.New("写入失败，请检查磁盘")
 	}
-	if info, e := root.Stat(filepath.FromSlash(file)); e == nil {
+	if err := root.Rename(tmp, slash); err != nil {
+		root.Remove(tmp)
+		return 0, errors.New("无法替换文件")
+	}
+	if info, e := root.Stat(slash); e == nil {
 		return info.ModTime().UnixNano(), nil
 	}
 	return 0, nil

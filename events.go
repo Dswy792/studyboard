@@ -101,7 +101,7 @@ func (o *overview) collect(n *note, p properties, r rule, body []byte, now time.
 		if local || (!r.Tasks && !global) {
 			return ast.WalkContinue, nil
 		}
-		ev := event{Path: n.Path, Kind: "task", Planned: daily, Done: box.IsChecked}
+		ev := event{Path: n.Path, Kind: "task", At: int(seg.Start), Planned: daily, Done: box.IsChecked}
 		for _, m := range marker.FindAllStringSubmatch(line, -1) {
 			if _, err := time.Parse(time.DateOnly, m[2]); err != nil {
 				o.warn(n.Path, "无效日期 "+m[2])

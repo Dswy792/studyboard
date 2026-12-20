@@ -48,6 +48,7 @@ type note struct {
 	Importance int      `json:"importance,omitempty"`
 	Total      int      `json:"total"`
 	Completed  int      `json:"completed"`
+	Mtime      int64    `json:"mtime,omitempty"`
 	Start      string   `json:"start,omitempty"`
 	End        string   `json:"end,omitempty"`
 	Location   string   `json:"location,omitempty"`
@@ -57,6 +58,7 @@ type event struct {
 	Kind     string `json:"kind"`
 	Title    string `json:"title"`
 	Path     string `json:"path"`
+	At       int    `json:"at,omitempty"`
 	Course   string `json:"course"`
 	Day      string `json:"day"`
 	Clock    string `json:"clock,omitempty"`
@@ -77,6 +79,7 @@ type source struct {
 	path  string
 	props properties
 	rule  rule
+	mtime int64
 }
 
 func readMarkdown(root *os.Root, file string, limit int64) ([]byte, error) {
@@ -231,9 +234,13 @@ func scan(root *os.Root, now time.Time) ([]string, overview, error) {
 		if p.Importance < 1 || p.Importance > 5 {
 			p.Importance = 3
 		}
-		n := &note{Path: file, Title: title, View: rule.View, Mastery: p.Mastery, Importance: p.Importance, Location: p.Location, Scope: p.Scope, Start: p.Start, End: p.End}
+		mtime := int64(0)
+		if info, e := d.Info(); e == nil {
+			mtime = info.ModTime().UnixNano()
+		}
+		n := &note{Path: file, Title: title, View: rule.View, Mastery: p.Mastery, Importance: p.Importance, Location: p.Location, Scope: p.Scope, Start: p.Start, End: p.End, Mtime: mtime}
 		o.Notes[file] = n
-		sources = append(sources, source{file, p, rule})
+		sources = append(sources, source{file, p, rule, mtime})
 		o.collect(n, p, rule, body, now)
 		return nil
 	})

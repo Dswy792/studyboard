@@ -73,6 +73,7 @@ func setMastery(root *os.Root) http.HandlerFunc {
 	type req struct {
 		Path  string `json:"path"`
 		Value int    `json:"value"`
+		Mtime int64  `json:"mtime"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		in, ok := decodeBody[req](w, r, 16<<10)
@@ -87,7 +88,17 @@ func setMastery(root *os.Root) http.HandlerFunc {
 			http.Error(w, "路径无效", 400)
 			return
 		}
-		data, err := readRaw(root, filepath.FromSlash(in.Path), 4<<20)
+		slash := filepath.FromSlash(in.Path)
+		info, err := root.Stat(slash)
+		if err != nil || !info.Mode().IsRegular() {
+			http.Error(w, "笔记不存在", 404)
+			return
+		}
+		if in.Mtime != 0 && info.ModTime().UnixNano() != in.Mtime {
+			http.Error(w, "笔记已在 Obsidian 或其他窗口被修改，请刷新后重试。", 409)
+			return
+		}
+		data, err := readRaw(root, slash, 4<<20)
 		if err != nil {
 			http.Error(w, "无法读取笔记", 400)
 			return

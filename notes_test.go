@@ -93,8 +93,11 @@ func TestMasteryHandler(t *testing.T) {
 	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"../知识点.md","value":1}`); r.StatusCode != 400 {
 		t.Fatalf("escape: %d", r.StatusCode)
 	}
-	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"没有.md","value":1}`); r.StatusCode != 400 {
+	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"没有.md","value":1}`); r.StatusCode != 404 {
 		t.Fatalf("missing: %d", r.StatusCode)
+	}
+	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"课程/知识点.md","value":2,"mtime":1}`); r.StatusCode != 409 {
+		t.Fatalf("stale mastery: %d want 409", r.StatusCode)
 	}
 }
 
