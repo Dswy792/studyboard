@@ -118,7 +118,14 @@ func main() {
 	localName := fmt.Sprintf("localhost:%d", ln.Addr().(*net.TCPAddr).Port)
 	protect := http.NewCrossOriginProtection().Handler(mux)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Host != addr && !(ip.IsLoopback() && r.Host == localName) {
+		// Loopback connections (local browser, tailscale serve proxy) skip the
+		// Host equality check; DNS rebinding stays blocked by the CSRF layer's
+		// cross-site check. Non-loopback listeners keep the strict check.
+		localConn := false
+		if rip := net.ParseIP(remoteHost(r)); rip != nil {
+			localConn = rip.IsLoopback()
+		}
+		if !localConn && r.Host != addr && !(ip.IsLoopback() && r.Host == localName) {
 			http.Error(w, "Invalid host", 403)
 			return
 		}
@@ -152,4 +159,12 @@ func main() {
 		log.Fatal(s.ServeTLS(ln, *cert, *key))
 	}
 	log.Fatal(s.Serve(ln))
+}
+
+func remoteHost(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }

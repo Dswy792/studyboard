@@ -66,7 +66,9 @@ Loopback only by default. For a trusted LAN, prepare an HTTPS certificate matchi
 .\StudyBoard.exe -vault ".\StudyVault" -listen 192.168.1.8 -cert "D:\TLS\cert.pem" -key "D:\TLS\key.pem"
 ```
 
-Open the HTTPS address shown in the console on the phone. Username `study`; the password is generated at startup and printed locally. Signed-in users can read the whole visible vault, upload and use the Agent. Personal devices only — never expose the port publicly. Phone and desktop read the same folder; layout and settings stay separate.
+Open the HTTPS address shown in the console on the phone.
+
+**Tailscale option**: if every device is on the same tailnet, keep the loopback binding and run `tailscale serve --bg 7645` on the Pi — the workspace becomes reachable at `https://<machine>.ts.net` with automatic HTTPS and device-identity authentication, no certificate management. Username `study`; the password is generated at startup and printed locally. Signed-in users can read the whole visible vault, upload and use the Agent. Personal devices only — never expose the port publicly. Phone and desktop read the same folder; layout and settings stay separate.
 
 ## Building from source
 
