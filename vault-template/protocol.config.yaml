@@ -1,0 +1,15 @@
+# Custom types map onto the built-in views. Types left out use the built-in rules.
+types:
+  resource:   {view: resource}
+  course:     {view: course}
+  chapter:    {view: chapter}
+  concept:    {view: concept}
+  exam:       {view: exam, date_field: date}
+  deadline:   {view: deadline, date_field: due, collect_tasks: true}
+  assignment: {view: deadline, date_field: due, collect_tasks: true}
+  slides:     {view: deadline, date_field: present_at, collect_tasks: true}
+  plan:       {view: plan, collect_tasks: true}
+  daily:      {view: daily, date_field: date, collect_tasks: true}
+
+# Folder names must match exactly. Excluding affects stats only; files stay readable, referencable and downloadable.
+exclude: [Inbox, 00-Inbox, Templates, 99-Templates, 模板, 99-模板, .obsidian]
