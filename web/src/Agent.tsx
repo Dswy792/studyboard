@@ -21,6 +21,22 @@ export async function uploadFile(file: File): Promise<string> {
   return (await res.json()).path;
 }
 
+// Extract checkbox todos from a reply so they can be written back verbatim.
+function writeItems(text: string) {
+  const out: { text: string; planned?: string }[] = [];
+  for (const m of text.matchAll(/^\s*[-*]\s+\[( |x|X)\]\s+(.+)$/gm)) {
+    let line = m[2].trim();
+    const d = line.match(/\s⏳\s*(\d{4}-\d{2}-\d{2})\s*$/);
+    let planned: string | undefined;
+    if (d) {
+      planned = d[1];
+      line = line.slice(0, d.index).trim();
+    }
+    if (line) out.push({ text: line, planned });
+  }
+  return out;
+}
+
 // Kept above the layout so detaching a tab or switching to the reader does not lose a turn.
 export function useChat() {
   const [editable, enable] = useState(false);
@@ -128,6 +144,38 @@ type Props = {
   open: (path: string, anchor?: string) => void;
 };
 export function Agent({ chat: c, files, overview, refresh, open }: Props) {
+  const [saved, setSaved] = useState<number[]>([]);
+  const [saveErr, setSaveErr] = useState("");
+  useEffect(() => {
+    setSaved([]);
+    setSaveErr("");
+  }, [c.session]);
+  const planTarget =
+    c.scope && files.includes(c.scope + "/复习计划.md")
+      ? c.scope + "/复习计划.md"
+      : files.includes("复习计划.md")
+        ? "复习计划.md"
+        : c.scope
+          ? c.scope + "/复习计划.md"
+          : "复习计划.md";
+  async function writeTasks(
+    n: number,
+    items: { text: string; planned?: string }[],
+  ) {
+    try {
+      const r = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: planTarget, items }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      setSaveErr("");
+      setSaved((s) => [...s, n]);
+      refresh();
+    } catch (e) {
+      setSaveErr(e instanceof Error ? e.message : String(e));
+    }
+  }
   const list = useRef<HTMLDivElement>(null);
   const upload = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null),
@@ -273,11 +321,29 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
               ))}
               {turn.question}
             </div>
-            {turn.reply && (
-              <article>
-                <RichText text={turn.reply} files={files} open={open} />
-              </article>
-            )}
+            {turn.reply &&
+              (() => {
+                const items = writeItems(turn.reply);
+                return (
+                  <>
+                    <article>
+                      <RichText text={turn.reply} files={files} open={open} />
+                    </article>
+                    {items.length > 0 && (
+                      <div className="taskwrite">
+                        {saved.includes(n) ? (
+                          <span className="done">已写入复习计划 ✓</span>
+                        ) : (
+                          <button onClick={() => writeTasks(n, items)}>
+                            写 {items.length} 项到复习计划
+                          </button>
+                        )}
+                        {saveErr && <span className="err">{saveErr}</span>}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
           </div>
         ))}
         {c.busy && <p role="status">{c.busy}</p>}

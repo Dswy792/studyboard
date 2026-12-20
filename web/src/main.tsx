@@ -405,6 +405,7 @@ function App() {
   const [dark, setDark] = useState(scheme.matches);
   const [cfg, setCfg] = useState<Settings>(loadSettings);
   const [cfgOpen, showCfg] = useState(false);
+  const [, tick] = useState(0);
   function patch(p: Partial<Settings>) {
     setCfg((c) => {
       const n = { ...c, ...p };
@@ -481,7 +482,10 @@ function App() {
   const lastSet = useRef({ files: 0, agent: 0 });
   useEffect(() => {
     edge.current.files = cfg.explorerWidth;
-    const id = requestAnimationFrame(() => pinEdges(api.current));
+    const id = requestAnimationFrame(() => {
+      pinEdges(api.current);
+      tick((t) => t + 1);
+    });
     return () => cancelAnimationFrame(id);
   }, [cfg.explorerWidth]);
   function rememberEdges(a: DockviewApi) {

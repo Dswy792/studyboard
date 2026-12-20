@@ -2,8 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path"
@@ -49,19 +47,6 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, limit int64) (T, 
 		return body, false
 	}
 	return body, true
-}
-
-func readRaw(root *os.Root, file string, limit int64) ([]byte, error) {
-	f, err := root.Open(file)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if int64(len(data)) > limit {
-		return nil, errors.New("文件超过 4 MiB 上限")
-	}
-	return data, err
 }
 
 // head spans the opening and closing "---" lines (any line ending); tail
@@ -151,20 +136,4 @@ func saveNote(root *os.Root) http.HandlerFunc {
 		}
 		respond(w, map[string]any{"mtime": mtime})
 	}
-}
-
-func writeNote(root *os.Root, file, text string) (int64, error) {
-	f, err := root.OpenFile(filepath.FromSlash(file), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0644)
-	if err != nil {
-		return 0, errors.New("无法写入文件")
-	}
-	_, werr := f.WriteString(text)
-	cerr := f.Close()
-	if werr != nil || cerr != nil {
-		return 0, errors.New("写入失败，请检查磁盘")
-	}
-	if info, e := root.Stat(filepath.FromSlash(file)); e == nil {
-		return info.ModTime().UnixNano(), nil
-	}
-	return 0, nil
 }

@@ -96,6 +96,7 @@ func main() {
 	registerFiles(mux, a)
 	registerUpload(mux, a)
 	registerNotes(mux, a)
+	registerTasks(mux, a)
 	if err := registerAgent(mux, a); err != nil {
 		log.Fatal(err)
 	}
