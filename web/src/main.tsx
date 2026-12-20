@@ -477,19 +477,32 @@ function App() {
   // Sticky widths for the edge panels: sash drags update them, structural
   // changes (drag splits) snap them back.
   const edge = useRef({ files: cfg.explorerWidth, agent: 390 });
+  // Widths we set ourselves, so background layout events never memorize them.
+  const lastSet = useRef({ files: 0, agent: 0 });
   useEffect(() => {
     edge.current.files = cfg.explorerWidth;
-    pinEdges(api.current);
+    const id = requestAnimationFrame(() => pinEdges(api.current));
+    return () => cancelAnimationFrame(id);
   }, [cfg.explorerWidth]);
   function rememberEdges(a: DockviewApi) {
     const f = a.getPanel("files");
-    if (f) edge.current.files = Math.min(520, Math.max(220, f.api.width));
+    if (f && f.api.width !== lastSet.current.files)
+      edge.current.files = Math.min(520, Math.max(220, f.api.width));
     const g = a.getPanel("agent");
-    if (g) edge.current.agent = Math.min(560, Math.max(280, g.api.width));
+    if (g && g.api.width !== lastSet.current.agent)
+      edge.current.agent = Math.min(560, Math.max(280, g.api.width));
   }
   function pinEdges(a: DockviewApi | undefined) {
-    a?.getPanel("files")?.api.setSize({ width: edge.current.files });
-    a?.getPanel("agent")?.api.setSize({ width: edge.current.agent });
+    const f = a?.getPanel("files");
+    if (f) {
+      f.api.setSize({ width: edge.current.files });
+      lastSet.current.files = edge.current.files;
+    }
+    const g = a?.getPanel("agent");
+    if (g) {
+      g.api.setSize({ width: edge.current.agent });
+      lastSet.current.agent = edge.current.agent;
+    }
   }
   const input = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null);
