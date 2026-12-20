@@ -10,7 +10,6 @@ import {
   GraduationCap,
   AlarmClock,
   ChevronRight,
-  RefreshCw,
   MapPin,
   NotebookPen,
   FolderOpen,
@@ -497,10 +496,6 @@ export function Schedule(p: Props & { page: "home" | "planner" }) {
             </div>
             <h1>{p.page === "home" ? "复习总览" : "复习规划"}</h1>
           </div>
-          <i />
-          <button title="刷新学习数据" onClick={p.refresh}>
-            <RefreshCw />
-          </button>
         </div>
         {p.page === "home" ? <Dashboard {...p} /> : <Timeline {...p} />}
       </div>
