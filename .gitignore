@@ -1,7 +1,7 @@
 node_modules/
 web/dist/
 /studyboard
-*.exe
+*.exe*
 *.log
 config.local.yaml
 /Vault/
