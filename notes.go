@@ -31,7 +31,7 @@ func patchMastery(data []byte, value int) string {
 		} else {
 			fields += "\nmastery: " + n
 		}
-		return "---\n" + fields + tail
+		return head[:3] + fields + head[len(head)-4:] + tail
 	}
 	return "---\nmastery: " + n + "\n---\n\n" + string(data)
 }
@@ -64,16 +64,23 @@ func readRaw(root *os.Root, file string, limit int64) ([]byte, error) {
 	return data, err
 }
 
-// head spans "---\n…fields…\n---"; tail starts right after the closing dashes.
+// head spans the opening and closing "---" lines (any line ending); tail
+// starts right after the closing dashes.
 func cutFrontmatter(s string) (string, string, bool) {
-	if !strings.HasPrefix(s, "---\n") {
+	if !strings.HasPrefix(s, "---") {
 		return "", s, false
 	}
-	i := strings.Index(s[3:], "\n---")
+	rest := s[3:]
+	nl := strings.IndexByte(rest, '\n')
+	if nl < 0 || strings.TrimRight(rest[:nl], "\r") != "" {
+		return "", s, false
+	}
+	start := 3 + nl + 1
+	i := strings.Index(s[start:], "\n---")
 	if i < 0 {
 		return "", s, false
 	}
-	end := 3 + i + 4
+	end := start + i + 4
 	return s[:end], s[end:], true
 }
 
