@@ -68,7 +68,7 @@ const short = (day: string) =>
     : "";
 const weekday = (day: string) =>
   date(day).toLocaleDateString("zh-CN", { weekday: "long" });
-const mastery = ["未学", "初识", "理解", "掌握", "熟练"];
+export const MASTERY = ["未学", "初识", "理解", "掌握", "熟练"];
 const pct = (n: Note) =>
   n.total ? Math.round((100 * n.completed) / n.total) : 0;
 function meter(n: Note) {
@@ -80,6 +80,20 @@ function meter(n: Note) {
 }
 function offset(n: number) {
   return n < 0 ? "已过期" : n === 0 ? "今天" : n === 1 ? "明天" : n + " 天后";
+}
+async function setMastery(path: string, value: number, refresh: () => void, fail: (m: string) => void) {
+  try {
+    const r = await fetch("/api/notes/mastery", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path, value }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    fail("");
+    refresh();
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
 }
 function Section({
   name,
@@ -498,11 +512,14 @@ export function Metadata({
   overview: s,
   path,
   open,
+  refresh,
 }: {
   overview: Summary;
   path: string;
   open: Props["open"];
+  refresh: () => void;
 }) {
+  const [err, setErr] = useState("");
   const n = s.notes[path];
   if (!n?.view) return null;
   const event = s.events.find((e) => e.path === path && e.kind !== "task");
@@ -537,8 +554,20 @@ export function Metadata({
         )}
         {n.view === "concept" && (
           <>
-            <span>{n.mastery == null ? "未评估" : mastery[n.mastery]}</span>
+            <span className="masteryset" title="掌握度，点击即存">
+              {[0, 1, 2, 3, 4].map((v) => (
+                <button
+                  key={v}
+                  title={MASTERY[v]}
+                  className={v === n.mastery ? "on" : ""}
+                  onClick={() => setMastery(n.path, v, refresh, setErr)}
+                >
+                  {v}
+                </button>
+              ))}
+            </span>
             <span>重要性 {n.importance}/5</span>
+            {err && <span className="meterr">{err}</span>}
           </>
         )}
         {event && (
@@ -585,7 +614,7 @@ export function Metadata({
                 ? c.completed + " / " + c.total
                 : c.mastery == null
                   ? "未评估"
-                  : mastery[c.mastery]}
+                  : MASTERY[c.mastery]}
               <ChevronRight />
             </button>
           ))}
