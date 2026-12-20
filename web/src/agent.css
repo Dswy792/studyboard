@@ -143,3 +143,7 @@ article[data-missing]:before {
     font-size: 16px;
   }
 }
+.rolebar strong {
+  color: var(--accent-text);
+  font-size: 14px;
+}

@@ -6,7 +6,6 @@ import {
   Camera,
   Paperclip,
   Plus,
-  Sigma,
   X,
 } from "lucide-react";
 import { base, RichText } from "./Reader";
@@ -72,9 +71,7 @@ export function useChat() {
   }
   async function send(refresh: () => void) {
     if (busy || problem || (!draft.trim() && !refs.length)) return;
-    const question =
-      draft.trim() ||
-      (role === "solver" ? "帮我解答这道题。" : "请讲解这份资料。");
+    const question = draft.trim() || "请讲解这份资料。";
     const turn = { question, files: refs };
     history([...turns, turn]);
     status("正在思考…");
@@ -186,7 +183,6 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
     input.current?.focus();
   }
   const editing = c.role === "ingest" || c.role === "curator";
-  const solver = c.role === "solver";
   const controlsDisabled = !!c.busy;
   return (
     <section
@@ -199,21 +195,20 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
       }}
     >
       <div className="rolebar">
-        <select
-          aria-label="选择角色"
-          disabled={controlsDisabled || !!c.session}
-          value={c.role}
-          onChange={(e) => c.select(e.target.value)}
-        >
-          <option value="study">学习问答</option>
-          <option value="solver">解题</option>
-          {c.editable && (
-            <>
-              <option value="ingest">资料整理 · 可写</option>
-              <option value="curator">复习维护 · 可写</option>
-            </>
-          )}
-        </select>
+        {c.editable ? (
+          <select
+            aria-label="选择角色"
+            disabled={controlsDisabled || !!c.session}
+            value={c.role}
+            onChange={(e) => c.select(e.target.value)}
+          >
+            <option value="study">学习问答</option>
+            <option value="ingest">资料整理 · 可写</option>
+            <option value="curator">复习维护 · 可写</option>
+          </select>
+        ) : (
+          <strong>学习问答</strong>
+        )}
         <i />
         <button title="新建对话" disabled={controlsDisabled} onClick={c.reset}>
           <Plus />
@@ -223,20 +218,14 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
       <div className="turns" ref={list}>
         {c.turns.length === 0 && (
           <div className="intro">
-            <div className="cover">{solver ? <Sigma /> : <BookOpen />}</div>
-            <h2>
-              {editing
-                ? "想更新哪些资料？"
-                : solver
-                  ? "想解哪道题？"
-                  : "想弄懂哪个知识点？"}
-            </h2>
+            <div className="cover">
+              <BookOpen />
+            </div>
+            <h2>{editing ? "想更新哪些资料？" : "想弄懂哪个知识点？"}</h2>
             <p>
               {editing
                 ? "此角色可以修改 Vault。请说明希望整理的资料和修改范围。"
-                : solver
-                  ? "拍照、粘贴题目截图，或附上你的解题过程。"
-                  : "输入 @ 选择章节、笔记或课件。加 #标题 或 #页码，可定位到具体内容。"}
+                : "输入 @ 选择章节、笔记或课件，加 #标题 或 #页码 定位；贴题目、截图也能解。"}
             </p>
           </div>
         )}
@@ -296,7 +285,7 @@ export function Agent({ chat: c, files, refresh, open }: Props) {
           ref={input}
           rows={2}
           disabled={controlsDisabled}
-          placeholder={solver ? "输入题目或补充要求…" : "输入问题，@ 引用资料…"}
+          placeholder="输入问题，@ 引用资料…"
           value={c.draft}
           onChange={(e) => c.write(e.target.value)}
           onPaste={(e) => {
