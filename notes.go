@@ -36,9 +36,9 @@ func patchMastery(data []byte, value int) string {
 	return "---\nmastery: " + n + "\n---\n\n" + string(data)
 }
 
-func registerNotes(mux *http.ServeMux, root *os.Root) {
-	mux.HandleFunc("POST /api/notes/mastery", setMastery(root))
-	mux.HandleFunc("POST /api/files/content", saveNote(root))
+func registerNotes(mux *http.ServeMux, a *app) {
+	mux.HandleFunc("POST /api/notes/mastery", setMastery(a.root))
+	mux.HandleFunc("POST /api/files/content", saveNote(a.root))
 }
 
 func decodeBody[T any](w http.ResponseWriter, r *http.Request, limit int64) (T, bool) {

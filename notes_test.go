@@ -55,8 +55,9 @@ func newNotesServer(t *testing.T) (*httptest.Server, string) {
 	if err := os.WriteFile(filepath.Join(dir, "课程", "知识点.md"), []byte("---\ntype: concept\nmastery: 1\n---\n正文"), 0644); err != nil {
 		t.Fatal(err)
 	}
+	a := &app{root: root, dir: dir}
 	mux := http.NewServeMux()
-	registerNotes(mux, root)
+	registerNotes(mux, a)
 	return httptest.NewServer(mux), dir
 }
 

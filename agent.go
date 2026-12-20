@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"maps"
 	"net/http"
@@ -34,25 +33,24 @@ type chatTurn struct {
 	Scope   string   `json:"scope"`
 }
 
-var allowEdits = flag.Bool("agent-write", false, "Enable workspace-write roles in Agent")
-
 type agent struct {
-	runner string
-	dir    string
-	root   *os.Root
-	key    []byte
+	mode  string
+	write bool
+	dir   string
+	root  *os.Root
+	key   []byte
 }
 
-func registerAgent(mux *http.ServeMux, mode, dir string, root *os.Root) error {
-	if mode != "herdr" && mode != "codex" && mode != "off" {
-		return errors.New("invalid -agent: use herdr, codex or off")
+func registerAgent(mux *http.ServeMux, app *app) error {
+	if app.cfg.mode != "herdr" && app.cfg.mode != "off" {
+		return errors.New("invalid -agent: use herdr or off")
 	}
-	a := agent{runner: mode, dir: dir, root: root, key: make([]byte, 32)}
+	a := agent{mode: app.cfg.mode, write: app.cfg.agentWrite, dir: app.dir, root: app.root, key: make([]byte, 32)}
 	if _, err := rand.Read(a.key); err != nil {
 		return err
 	}
 	mux.HandleFunc("GET /api/agent", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, map[string]any{"problem": a.problem(), "write": *allowEdits && a.runner != "off"})
+		respond(w, map[string]any{"problem": a.problem(), "write": app.cfg.agentWrite && a.mode != "off"})
 	})
 	mux.HandleFunc("POST /api/agent", a.answer)
 	return nil
@@ -60,7 +58,7 @@ func registerAgent(mux *http.ServeMux, mode, dir string, root *os.Root) error {
 
 // Report the first missing piece: the transport, then every declared backend.
 func (a agent) problem() string {
-	if a.runner == "off" {
+	if a.mode == "off" {
 		return "此工作区未启用 Agent。"
 	}
 	if _, err := exec.LookPath("hc"); err != nil {
@@ -145,7 +143,7 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 	}
 	var turn chatTurn
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&turn); err != nil ||
-		(turn.Role != "study" && turn.Role != "solver" && !(*allowEdits && (turn.Role == "ingest" || turn.Role == "curator"))) || len(turn.Files) > 12 || (strings.TrimSpace(turn.Message) == "" && len(turn.Files) == 0) {
+		(turn.Role != "study" && turn.Role != "solver" && !(a.write && (turn.Role == "ingest" || turn.Role == "curator"))) || len(turn.Files) > 12 || (strings.TrimSpace(turn.Message) == "" && len(turn.Files) == 0) {
 		http.Error(w, "请填写问题或选择附件，每次最多 12 个文件。", 400)
 		return
 	}
@@ -258,12 +256,8 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 			args = append(args, "--image", img)
 		}
 		args = append(args, "-")
-		name := "codex"
-		if a.runner == "herdr" {
-			name = "hc"
-			args = append([]string{"exec", "--stdin", "--timeout", "285", "--cwd", workDir, "--", "codex"}, args...)
-		}
-		raw, err = runAgent(ctx, name, args, workDir, prompt)
+		hc := []string{"exec", "--stdin", "--timeout", "285", "--cwd", workDir, "--", "codex"}
+		raw, err = runAgent(ctx, "hc", append(hc, args...), a.dir, prompt)
 		if err == nil {
 			thread, text, err = readReply(raw)
 		}
