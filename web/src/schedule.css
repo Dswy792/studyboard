@@ -34,11 +34,6 @@
   letter-spacing: -0.04em;
   margin: 5px 0 0;
 }
-.topline button {
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  color: var(--btn-soft);
-}
 .slice {
   margin: 26px 0;
   min-width: 0;
@@ -79,9 +74,9 @@
 }
 .examcard:first-child {
   background: var(--card-hero-bg);
-  color: white;
-  --track: #ffffff33;
-  --bar: #a7edc6;
+  color: var(--on-accent);
+  --track: var(--hero-track);
+  --bar: var(--hero-bar);
 }
 .examcard:nth-child(3n) {
   background: var(--card-blue-bg);
@@ -172,7 +167,7 @@
   border-radius: 5px;
 }
 .taskrow.done strong {
-  color: var(--done-text);
+  color: var(--muted-2);
   text-decoration: line-through;
 }
 .taskrow.done > span {
@@ -250,8 +245,8 @@
   padding: 7px 12px;
 }
 .filters button[aria-pressed="true"] {
-  background: var(--pressed);
-  color: white;
+  background: var(--accent-deep);
+  color: var(--on-accent);
 }
 .dayblock {
   margin: 0 0 26px;
@@ -299,84 +294,6 @@
   margin: 16px 0;
   padding: 5px 14px;
   overflow-wrap: anywhere;
-}
-@container (max-width:740px) {
-  .duo {
-    grid-template-columns: 100%;
-    gap: 16px;
-  }
-  .topline h1 {
-    font-size: 24px;
-  }
-  .slice {
-    margin: 18px 0;
-  }
-  .taskrow {
-    gap: 7px;
-  }
-  .courseLine .meter {
-    display: none;
-  }
-  .filters button {
-    padding: 7px;
-  }
-  .dayblock .taskrow time {
-    min-width: 0;
-  }
-}
-@container (max-width:470px) {
-  .taskrow {
-    flex-wrap: wrap;
-  }
-  .taskrow time {
-    max-width: 70px;
-  }
-  .taskrow > span {
-    max-width: none;
-    white-space: nowrap;
-    font-size: 11px;
-  }
-  .examcard {
-    padding: 14px 18px;
-  }
-  .schedule .exams {
-    gap: 9px;
-  }
-  .filters {
-    gap: 12px;
-  }
-  .filters button {
-    font-size: 12px;
-  }
-  .dayblock .taskrow {
-    padding: 12px 0;
-  }
-}
-.masteryset {
-  display: inline-flex;
-  gap: 2px;
-}
-.masteryset button {
-  padding: 2px 7px;
-  font-size: 11px;
-  border-radius: 5px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.masteryset button.on {
-  color: white;
-  background: var(--green);
-}
-.masteryset button:hover {
-  color: var(--accent-text);
-  background: var(--light);
-}
-.masteryset button.on:hover {
-  color: white;
-  background: var(--green);
-}
-.meterr {
-  color: var(--danger-text);
 }
 .cal {
   margin: 4px 0 34px;
@@ -449,7 +366,7 @@
   font-weight: 600;
 }
 .calcell.picked {
-  background: var(--light);
+  background: var(--accent-tint);
 }
 .calcell:hover {
   background: var(--code-bg);
@@ -506,7 +423,83 @@
   border-radius: 6px;
   color: var(--muted);
 }
-@container (max-width: 470px) {
+.masteryset {
+  display: inline-flex;
+  gap: 2px;
+}
+.masteryset button {
+  padding: 2px 7px;
+  font-size: 11px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.masteryset button.on {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.masteryset button:hover {
+  color: var(--accent-text);
+  background: var(--accent-tint);
+}
+.masteryset button.on:hover {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.meterr {
+  color: var(--danger-text);
+}
+@container (max-width:740px) {
+  .duo {
+    grid-template-columns: 100%;
+    gap: 16px;
+  }
+  .topline h1 {
+    font-size: 24px;
+  }
+  .slice {
+    margin: 18px 0;
+  }
+  .taskrow {
+    gap: 7px;
+  }
+  .courseLine .meter {
+    display: none;
+  }
+  .filters button {
+    padding: 7px;
+  }
+  .dayblock .taskrow time {
+    min-width: 0;
+  }
+}
+@container (max-width:470px) {
+  .taskrow {
+    flex-wrap: wrap;
+  }
+  .taskrow time {
+    max-width: 70px;
+  }
+  .taskrow > span {
+    max-width: none;
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  .examcard {
+    padding: 14px 18px;
+  }
+  .schedule .exams {
+    gap: 9px;
+  }
+  .filters {
+    gap: 12px;
+  }
+  .filters button {
+    font-size: 12px;
+  }
+  .dayblock .taskrow {
+    padding: 12px 0;
+  }
   .calcell {
     min-height: 40px;
     padding: 3px 4px;

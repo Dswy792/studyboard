@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import {
   DockviewReact,
   themeLight,
+  themeDark,
   type DockviewApi,
   type IDockviewPanelProps,
 } from "dockview-react";
@@ -23,6 +24,9 @@ import {
   ImageIcon,
   Paperclip,
   ChevronRight,
+  Monitor,
+  Moon,
+  Sun,
   X,
 } from "lucide-react";
 import { Reader, base, kind } from "./Reader";
@@ -32,6 +36,23 @@ import { Agent, useChat, uploadFile } from "./Agent";
 
 import { Schedule, Metadata, MASTERY, type Summary } from "./Schedule";
 const small = matchMedia("(max-width: 720px)");
+const scheme = matchMedia("(prefers-color-scheme: dark)");
+type Theme = "auto" | "light" | "dark";
+const themeOrder: Theme[] = ["auto", "light", "dark"];
+
+function loadTheme(): Theme {
+  try {
+    const t = localStorage.getItem("sb.theme");
+    if (t === "light" || t === "dark") return t;
+  } catch {}
+  return "auto";
+}
+function paintTheme(t: Theme) {
+  document.documentElement.dataset.theme =
+    t === "auto" ? (scheme.matches ? "dark" : "light") : t;
+}
+paintTheme(loadTheme());
+
 type Index = { id: string; files: string[]; overview: Summary };
 type Board = Index & {
   open: (path: string, anchor?: string) => void;
@@ -368,6 +389,8 @@ function App() {
   const [inChat, chooseChat] = useState(false);
   const [page, navigate] = useState<"home" | "planner" | null>(null);
   const [recent, remember] = useState<string[]>([]);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [dark, setDark] = useState(scheme.matches);
   const started = useRef(false);
   const chat = useChat();
   function go(to: "home" | "planner") {
@@ -465,6 +488,22 @@ function App() {
     } catch {
       notice("无法读取文件库，请检查服务后刷新。");
     }
+  }
+  useEffect(() => {
+    paintTheme(theme);
+    const flip = () => {
+      setDark(scheme.matches);
+      paintTheme(theme);
+    };
+    scheme.addEventListener("change", flip);
+    return () => scheme.removeEventListener("change", flip);
+  }, [theme]);
+  function rotateTheme() {
+    const next = themeOrder[(themeOrder.indexOf(theme) + 1) % themeOrder.length];
+    setTheme(next);
+    try {
+      localStorage.setItem("sb.theme", next);
+    } catch {}
   }
   useEffect(() => {
     refresh();
@@ -625,6 +664,18 @@ function App() {
           <Upload />
           <span>{busy ? "上传中" : "上传"}</span>
         </button>
+        <button
+          title={
+            theme === "auto"
+              ? "主题：跟随系统，点击切换浅色"
+              : theme === "light"
+                ? "主题：浅色，点击切换深色"
+                : "主题：深色，点击恢复跟随系统"
+          }
+          onClick={rotateTheme}
+        >
+          {theme === "auto" ? <Monitor /> : theme === "light" ? <Sun /> : <Moon />}
+        </button>
         {mobile ? (
           <button title="拍照" onClick={() => camera.current?.click()}>
             <Camera />
@@ -709,7 +760,7 @@ function App() {
           )
         ) : (
           <DockviewReact
-            theme={themeLight}
+            theme={dark ? themeDark : themeLight}
             disableFloatingGroups
             components={components}
             watermarkComponent={Start}

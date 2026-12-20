@@ -3,173 +3,158 @@
 }
 :root {
   font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
-  color: var(--text);
-  background: var(--bg);
   font-size: 14px;
   color-scheme: light;
 
-  /* Base surfaces */
-  --bg: #f6f8f7;
-  --surface: #ffffff;
-  --surface-2: #f8faf9;
-  --surface-3: #f2f5f4;
-  --inset: #edf1ef;
-  --code-bg: #f7f9f8;
-  --border: #dfe6e3;
-  --border-strong: #becfc9;
-  --row-line: #e8eeeb;
-  --line-soft: #edf1ef;
-
-  /* Text */
-  --text: #202d2b;
-  --text-soft: #394b47;
-  --muted: #6c7e78;
-  --muted-2: #9aada6;
-  --done-text: #87948e;
-  --badge-bg: #e7eeea;
-  --badge-text: #54645f;
-  --tab-inactive: #4a5956;
-  --date-text: #58736a;
-  --btn-soft: #527267;
-
-  /* Green accent */
-  --green: #106857;
-  --green-strong: #135447;
-  --pressed: #115f51;
-  --accent-text: #106857;
-  --sash: #289180;
-  --focus: #218d77;
-  --note-icon: #178271;
-  --light: #e6f2ed;
-  --drag-over: #10685720;
-
-  /* Article blocks */
-  --callout-line: #ccdfda;
-  --callout-bg: #f3f9f6;
-  --callout-text: #263f39;
-  --callout-title: #226657;
-  --quote-border: #32997e;
-  --quote-bg: #f0f8f5;
-  --quote-text: #225d50;
-
-  /* Status colors */
-  --ok-bg: #edf7f1;
-  --ok-text: #1e6b59;
-  --warn-bg: #fdf5e8;
-  --warn-text: #93632c;
-  --warn-icon: #c68845;
-  --danger-bg: #fceeea;
-  --danger-text: #ac3e2a;
-  --danger-icon: #ba4c37;
-  --issue-bg: #fff3df;
-  --issue-text: #805222;
-  --highlight: #fef1c5;
-
-  /* Schedule pieces */
-  --metabox-bg: #f6faf8;
-  --metabox-text: #286552;
-  --metabox-chip: #e5f1eb;
+  /* Primitives — the only layer the dark theme redefines. */
+  --gray-0: #ffffff;
+  --gray-1: #f6f8f7;
+  --gray-2: #f2f5f4;
+  --gray-3: #e7eeea;
+  --gray-4: #dfe6e3;
+  --gray-5: #becfc9;
+  --gray-line: #ebf0ee;
+  --ink-1: #202d2b;
+  --ink-2: #394b47;
+  --ink-3: #6c7e78;
+  --ink-4: #9aada6;
+  --green-1: #f2f8f6;
+  --green-2: #e7f1ec;
+  --green-fill: #106857;
+  --green-fill-deep: #135a4e;
+  --green-ink: #106e5c;
+  --green-ink-deep: #1f5748;
+  --green-ink-dim: #58736a;
+  --green-hi: #25937c;
+  --green-line: #32997e;
+  --green-line-soft: #8ab5a6;
+  --green-deep: #1e3833;
+  --amber-1: #fdeee0;
+  --amber-bright: #fef1c5;
+  --amber-ink: #855829;
+  --amber-mid: #bd8043;
+  --red-1: #fceeea;
+  --red-ink: #b4452f;
+  --blue-1: #edf0fc;
+  --blue-ink: #3d4c86;
+  --blue-mid: #677ab5;
+  --orange-ink: #c56c50;
+  --purple-ink: #7368b2;
   --meter-track: #1e62571f;
   --meter-bar: #318470;
-  --card-green-bg: #e4f3ec;
-  --card-green-text: #144a3e;
-  --card-hero-bg: #135f51;
-  --card-blue-bg: #edf0fc;
-  --card-blue-text: #3d4c86;
-  --card-blue-bar: #677ab5;
-  --card-amber-bg: #faf0db;
-  --card-amber-text: #7c5028;
-  --card-amber-bar: #b18041;
-  --card-ring: #8ab5a6;
-
-  /* Misc */
-  --icon-pdf: #c56c50;
-  --icon-image: #7368b2;
-  --toast-bg: #1e3833;
-  --shadow-toast: #132c2420;
+  --drag-over: #10685720;
   --shadow-soft: #243d3309;
   --shadow-pop: #182a2224;
+  --shadow-toast: #132c2420;
   --shadow-canvas: #20352c1c;
   --icon-hover: rgba(90, 93, 94, 0.31);
   --dv-scrollbar: #888;
+
+  /* Semantic roles — components may only reference this layer. */
+  --bg: var(--gray-1);
+  --surface: var(--gray-0);
+  --surface-2: var(--gray-1);
+  --chrome: var(--gray-2);
+  --inset: var(--gray-2);
+  --code-bg: var(--gray-1);
+  --border: var(--gray-4);
+  --border-strong: var(--gray-5);
+  --row-line: var(--gray-line);
+  --line-soft: var(--gray-line);
+  --text: var(--ink-1);
+  --text-soft: var(--ink-2);
+  --muted: var(--ink-3);
+  --muted-2: var(--ink-4);
+  --badge-bg: var(--gray-3);
+  --badge-text: var(--ink-3);
+  --tab-inactive: var(--ink-2);
+  --date-text: var(--green-ink-dim);
+  --btn-soft: var(--green-ink-dim);
+  --accent: var(--green-fill);
+  --accent-deep: var(--green-fill-deep);
+  --accent-text: var(--green-ink);
+  --accent-hi: var(--green-hi);
+  --accent-tint: var(--green-2);
+  --accent-wash: var(--green-1);
+  --callout-bg: var(--green-1);
+  --callout-text: var(--green-ink-deep);
+  --callout-title: var(--green-ink);
+  --quote-border: var(--green-line);
+  --quote-bg: var(--green-1);
+  --quote-text: var(--green-ink-deep);
+  --ok-bg: var(--green-2);
+  --ok-text: var(--green-ink);
+  --warn-bg: var(--amber-1);
+  --warn-text: var(--amber-ink);
+  --warn-icon: var(--amber-mid);
+  --danger-bg: var(--red-1);
+  --danger-text: var(--red-ink);
+  --danger-icon: var(--red-ink);
+  --issue-bg: var(--amber-1);
+  --issue-text: var(--amber-ink);
+  --highlight: var(--amber-bright);
+  --metabox-bg: var(--gray-1);
+  --metabox-text: var(--green-ink);
+  --metabox-chip: var(--green-2);
+  --card-green-bg: var(--green-2);
+  --card-green-text: var(--green-ink-deep);
+  --card-hero-bg: var(--accent-deep);
+  --card-blue-bg: var(--blue-1);
+  --card-blue-text: var(--blue-ink);
+  --card-blue-bar: var(--blue-mid);
+  --card-amber-bg: var(--amber-1);
+  --card-amber-text: var(--amber-ink);
+  --card-amber-bar: var(--amber-mid);
+  --card-ring: var(--green-line-soft);
+  --icon-pdf: var(--orange-ink);
+  --icon-image: var(--purple-ink);
+  --toast-bg: var(--green-deep);
+  --on-accent: #ffffff;
+  --hero-track: #ffffff33;
+  --hero-bar: #a7edc6;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #121816;
-  --surface: #1a2321;
-  --surface-2: #171f1d;
-  --surface-3: #141c1a;
-  --inset: #0e1413;
-  --code-bg: #1e2725;
-  --border: #2a3733;
-  --border-strong: #3c4d47;
-  --row-line: #25312d;
-  --line-soft: #212c29;
-
-  --text: #dbe6e1;
-  --text-soft: #b7c6c0;
-  --muted: #8fa39b;
-  --muted-2: #5f716b;
-  --done-text: #7f928a;
-  --badge-bg: #222d29;
-  --badge-text: #9db0a8;
-  --tab-inactive: #97a8a1;
-  --date-text: #7fa394;
-  --btn-soft: #7fa394;
-
-  --green: #147a63;
-  --green-strong: #0d5a48;
-  --pressed: #10705c;
-  --accent-text: #3ec9a4;
-  --sash: #35b394;
-  --focus: #2fb393;
-  --note-icon: #43cfa9;
-  --light: #1e3a33;
-  --drag-over: #3ec9a438;
-
-  --callout-line: #33544a;
-  --callout-bg: #1d332c;
-  --callout-text: #c4d9cf;
-  --callout-title: #5ecfae;
-  --quote-border: #3d8a71;
-  --quote-bg: #1c332b;
-  --quote-text: #a4cfba;
-
-  --ok-bg: #1b332b;
-  --ok-text: #5bc9a2;
-  --warn-bg: #332a19;
-  --warn-text: #d2a761;
-  --warn-icon: #d2a761;
-  --danger-bg: #3a2420;
-  --danger-text: #e88d76;
-  --danger-icon: #e88d76;
-  --issue-bg: #33291a;
-  --issue-text: #dfae62;
-  --highlight: #4a3e1e;
-
-  --metabox-bg: #182220;
-  --metabox-text: #7cc5a8;
-  --metabox-chip: #223630;
+  --gray-0: #1a2321;
+  --gray-1: #121816;
+  --gray-2: #141c1a;
+  --gray-3: #222d29;
+  --gray-4: #2a3733;
+  --gray-5: #3c4d47;
+  --gray-line: #24302c;
+  --ink-1: #dbe6e1;
+  --ink-2: #b7c6c0;
+  --ink-3: #8fa39b;
+  --ink-4: #5f716b;
+  --green-1: #1d332b;
+  --green-2: #1e3931;
+  --green-fill: #147a63;
+  --green-fill-deep: #0d5f4d;
+  --green-ink: #3ec9a4;
+  --green-ink-deep: #c2dcd0;
+  --green-ink-dim: #7fa394;
+  --green-hi: #2fb393;
+  --green-line: #3d8a71;
+  --green-line-soft: #38685a;
+  --green-deep: #24312d;
+  --amber-1: #342a19;
+  --amber-bright: #4a3e1e;
+  --amber-ink: #d8ab60;
+  --amber-mid: #d2a761;
+  --red-1: #3a2420;
+  --red-ink: #e88d76;
+  --blue-1: #242d4c;
+  --blue-ink: #b0baee;
+  --blue-mid: #8391d6;
+  --orange-ink: #e0926f;
+  --purple-ink: #a89ede;
   --meter-track: #7fd6b833;
   --meter-bar: #2fae8f;
-  --card-green-bg: #1e3830;
-  --card-green-text: #bce4d3;
-  --card-hero-bg: #0f6b58;
-  --card-blue-bg: #242d4c;
-  --card-blue-text: #b0baee;
-  --card-blue-bar: #8391d6;
-  --card-amber-bg: #3a2f1a;
-  --card-amber-text: #d9b26e;
-  --card-amber-bar: #c99a55;
-  --card-ring: #38685a;
-
-  --icon-pdf: #e0926f;
-  --icon-image: #a89ede;
-  --toast-bg: #24312d;
-  --shadow-toast: #00000059;
+  --drag-over: #3ec9a438;
   --shadow-soft: #0000003d;
   --shadow-pop: #00000073;
+  --shadow-toast: #00000059;
   --shadow-canvas: #00000066;
   --icon-hover: rgba(255, 255, 255, 0.12);
   --dv-scrollbar: #648077;
@@ -206,8 +191,8 @@ header b,
   width: 31px;
   height: 31px;
   border-radius: 9px;
-  color: white;
-  background: var(--green);
+  color: var(--on-accent);
+  background: var(--accent);
 }
 header strong {
   font-size: 18px;
@@ -242,7 +227,7 @@ button {
 button:hover,
 a:hover {
   color: var(--accent-text);
-  background: var(--light);
+  background: var(--accent-tint);
 }
 button:disabled {
   opacity: 0.45;
@@ -250,7 +235,7 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent-hi);
 }
 a {
   color: var(--accent-text);
@@ -269,20 +254,22 @@ main {
   min-height: 0;
   flex: 1;
 }
+/* Two layers: the JS-side theme object flips dockview's own base theme,
+   this brand overlay retints both base themes from our semantic tokens. */
 main .dockview-theme-light,
 main .dockview-theme-dark {
   --dv-group-view-background-color: var(--surface);
-  --dv-tabs-and-actions-container-background-color: var(--surface-3);
+  --dv-tabs-and-actions-container-background-color: var(--chrome);
   --dv-activegroup-visiblepanel-tab-background-color: var(--surface);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--surface);
   --dv-inactivegroup-visiblepanel-tab-color: var(--tab-inactive);
   --dv-activegroup-visiblepanel-tab-color: var(--accent-text);
   --dv-tabs-and-actions-container-height: 39px;
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--surface-3);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--surface-3);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--chrome);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--chrome);
   --dv-tab-divider-color: var(--border);
   --dv-sash-color: var(--border);
-  --dv-active-sash-color: var(--sash);
+  --dv-active-sash-color: var(--accent-hi);
   --dv-separator-border: var(--border);
   --dv-drag-over-background-color: var(--drag-over);
   --dv-icon-hover-background-color: var(--icon-hover);
@@ -355,6 +342,13 @@ summary svg.lucide:first-child {
 details[open] summary svg:first-child {
   transform: rotate(90deg);
 }
+.tdir summary {
+  margin: 6px 0 2px;
+  color: var(--text-soft);
+}
+.tdir summary small {
+  margin-left: auto;
+}
 .file {
   padding: 9px 5px 9px 25px;
   width: 100%;
@@ -368,7 +362,7 @@ details[open] summary svg:first-child {
   white-space: nowrap;
 }
 .file.note svg {
-  color: var(--note-icon);
+  color: var(--accent-text);
 }
 .file.pdf svg {
   color: var(--icon-pdf);
@@ -376,17 +370,32 @@ details[open] summary svg:first-child {
 .file.image svg {
   color: var(--icon-image);
 }
+.file.m0 svg {
+  color: var(--danger-text);
+}
+.file.m1 svg {
+  color: var(--warn-text);
+}
+.file.m2 svg {
+  color: var(--icon-image);
+}
+.file.m3 svg {
+  color: var(--accent-text);
+}
+.file.m4 svg {
+  color: var(--ok-text);
+}
 .action {
   padding: 11px 18px;
-  background: var(--green);
-  color: white;
+  background: var(--accent);
+  color: var(--on-accent);
   font-weight: 500;
   text-decoration: none;
   border-radius: 8px;
 }
 .action:hover {
-  background: var(--green-strong);
-  color: white;
+  background: var(--accent-deep);
+  color: var(--on-accent);
 }
 .start {
   align-items: center;
@@ -406,7 +415,7 @@ details[open] summary svg:first-child {
 .cover {
   width: 55px;
   height: 55px;
-  background: var(--light);
+  background: var(--accent-tint);
   color: var(--accent-text);
   border-radius: 17px;
 }
@@ -423,6 +432,10 @@ details[open] summary svg:first-child {
 }
 .crumb a {
   display: flex;
+}
+.crumbact {
+  display: flex;
+  gap: 4px;
 }
 article {
   overflow: auto;
@@ -472,7 +485,7 @@ article pre,
   padding: 0 4px;
   color: var(--accent-text);
   font-size: inherit;
-  background: var(--light);
+  background: var(--accent-tint);
 }
 .photo,
 .pages {
@@ -502,7 +515,7 @@ article pre,
   bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  color: white;
+  color: var(--on-accent);
   background: var(--toast-bg);
   padding: 12px 20px;
   box-shadow: 0 3px 24px var(--shadow-toast);
@@ -564,10 +577,9 @@ header nav {
     display: none;
   }
 }
-
 article details.callout {
   margin: 1em 0;
-  border: 1px solid var(--callout-line);
+  border: 1px solid var(--border);
   background: var(--callout-bg);
   padding: 10px 16px;
   border-radius: 10px;
@@ -588,39 +600,12 @@ article .katex-display {
   overflow-y: hidden;
   padding: 5px 0;
 }
-
 article details.callout summary::before {
   content: "＋";
   font-size: 17px;
 }
 article details.callout[open] summary::before {
   content: "−";
-}
-.tdir summary {
-  margin: 6px 0 2px;
-  color: var(--text-soft);
-}
-.tdir summary small {
-  margin-left: auto;
-}
-.file.m0 svg {
-  color: var(--danger-text);
-}
-.file.m1 svg {
-  color: var(--warn-text);
-}
-.file.m2 svg {
-  color: var(--icon-image);
-}
-.file.m3 svg {
-  color: var(--accent-text);
-}
-.file.m4 svg {
-  color: var(--ok-text);
-}
-.crumbact {
-  display: flex;
-  gap: 4px;
 }
 .editor {
   flex: 1;
