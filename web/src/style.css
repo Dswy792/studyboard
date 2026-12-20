@@ -343,8 +343,12 @@ details[open] summary svg:first-child {
   transform: rotate(90deg);
 }
 .tdir summary {
-  margin: 6px 0 2px;
+  margin: 0;
+  padding: 9px 0;
   color: var(--text-soft);
+}
+.list > .tdir > summary {
+  margin: 10px 0 2px;
 }
 .tdir summary small {
   margin-left: auto;
