@@ -97,6 +97,12 @@ func main() {
 	registerUpload(mux, a)
 	registerNotes(mux, a)
 	registerTasks(mux, a)
+	agentMgr := NewAgentManager(abs)
+	agentMgr.AutoRegister()
+	mux.HandleFunc("GET /api/agents", agentMgr.handleList)
+	mux.HandleFunc("POST /api/agents", agentMgr.handleCreate)
+	mux.HandleFunc("POST /api/agents/{name}/messages", agentMgr.handleMessage)
+	mux.HandleFunc("POST /api/agents/{name}/abort", agentMgr.handleAbort)
 	if err := registerAgent(mux, a); err != nil {
 		log.Fatal(err)
 	}
