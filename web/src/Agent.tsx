@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   AtSign,
@@ -136,6 +136,68 @@ export function useChat() {
     send,
   };
 }
+const refName = (f: string) =>
+  f.endsWith("/") ? base(f.slice(0, -1)) + "/" : base(f);
+
+const TurnView = memo(function TurnView({
+  idx,
+  turn,
+  files,
+  open,
+  saved,
+  saveErr,
+  onWrite,
+}: {
+  idx: number;
+  turn: Turn;
+  files: string[];
+  open: (p: string, a?: string) => void;
+  saved: boolean;
+  saveErr: string;
+  onWrite: (items: { text: string; planned?: string }[]) => void;
+}) {
+  const items = turn.reply ? writeItems(turn.reply) : [];
+  const visit = (f: string) => {
+    if (files.includes(f)) open(f);
+    else {
+      const [p, ...r] = f.split("#");
+      open(p, r.join("#"));
+    }
+  };
+  return (
+    <div>
+      <div className="question">
+        {turn.files.map((f) => (
+          <button key={f} onClick={() => visit(f)}>
+            <Paperclip />
+            {refName(f)}
+          </button>
+        ))}
+        {turn.question}
+      </div>
+      {turn.reply && (
+        <>
+          <article>
+            <RichText text={turn.reply} files={files} open={open} />
+          </article>
+          {items.length > 0 && (
+            <div className="taskwrite">
+              {saved ? (
+                <span className="done">已写入复习计划 ✓</span>
+              ) : (
+                <button onClick={() => onWrite(items)}>
+                  写 {items.length} 项到复习计划
+                </button>
+              )}
+              {saveErr && <span className="err">{saveErr}</span>}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+});
+
 type Props = {
   chat: ReturnType<typeof useChat>;
   files: string[];
@@ -158,10 +220,8 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
         : c.scope
           ? c.scope + "/复习计划.md"
           : "复习计划.md";
-  async function writeTasks(
-    n: number,
-    items: { text: string; planned?: string }[],
-  ) {
+  const writeTasks = useCallback(
+    async (n: number, items: { text: string; planned?: string }[]) => {
     try {
       const r = await fetch("/api/tasks", {
         method: "POST",
@@ -175,7 +235,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
     } catch (e) {
       setSaveErr(e instanceof Error ? e.message : String(e));
     }
-  }
+  }, [planTarget, refresh, setSaved, setSaveErr]);
   const list = useRef<HTMLDivElement>(null);
   const upload = useRef<HTMLInputElement>(null),
     camera = useRef<HTMLInputElement>(null),
@@ -212,8 +272,6 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
         .filter((f) => !c.refs.includes(f))
         .slice(0, 8)
     : [];
-  const refName = (f: string) =>
-    f.endsWith("/") ? base(f.slice(0, -1)) + "/" : base(f);
   function visit(f: string) {
     if (f.endsWith("/")) {
       const idx =
@@ -311,40 +369,16 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
           </div>
         )}
         {c.turns.map((turn, n) => (
-          <div key={n}>
-            <div className="question">
-              {turn.files.map((f) => (
-                <button key={f} onClick={() => visit(f)}>
-                  <Paperclip />
-                  {refName(f)}
-                </button>
-              ))}
-              {turn.question}
-            </div>
-            {turn.reply &&
-              (() => {
-                const items = writeItems(turn.reply);
-                return (
-                  <>
-                    <article>
-                      <RichText text={turn.reply} files={files} open={open} />
-                    </article>
-                    {items.length > 0 && (
-                      <div className="taskwrite">
-                        {saved.includes(n) ? (
-                          <span className="done">已写入复习计划 ✓</span>
-                        ) : (
-                          <button onClick={() => writeTasks(n, items)}>
-                            写 {items.length} 项到复习计划
-                          </button>
-                        )}
-                        {saveErr && <span className="err">{saveErr}</span>}
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-          </div>
+          <TurnView
+            key={n}
+            idx={n}
+            turn={turn}
+            files={files}
+            open={open}
+            saved={saved.includes(n)}
+            saveErr={saveErr}
+            onWrite={(items) => writeTasks(n, items)}
+          />
         ))}
         {c.busy && <p role="status">{c.busy}</p>}
       </div>

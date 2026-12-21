@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo, lazy, Suspense } from "react";
+import { memo, useEffect, useState, useRef, useMemo, lazy, Suspense } from "react";
 import Markdown from "react-markdown";
 import math from "remark-math";
 import gfm from "remark-gfm";
@@ -135,7 +135,7 @@ function Note({
     </article>
   );
 }
-export function RichText({
+export const RichText = memo(function RichText({
   text,
   files,
   open,
@@ -246,7 +246,7 @@ export function RichText({
       {source}
     </Markdown>
   );
-}
+});
 
 export function Reader({
   path,
