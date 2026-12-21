@@ -166,11 +166,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
       const r = await fetch("/api/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path: planTarget,
-          items,
-          mtime: overview.notes[planTarget]?.mtime ?? 0,
-        }),
+        body: JSON.stringify({ path: planTarget, items }),
       });
       if (!r.ok) throw new Error(await r.text());
       setSaveErr("");

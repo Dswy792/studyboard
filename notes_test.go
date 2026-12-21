@@ -96,8 +96,13 @@ func TestMasteryHandler(t *testing.T) {
 	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"没有.md","value":1}`); r.StatusCode != 404 {
 		t.Fatalf("missing: %d", r.StatusCode)
 	}
-	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"课程/知识点.md","value":2,"mtime":1}`); r.StatusCode != 409 {
-		t.Fatalf("stale mastery: %d want 409", r.StatusCode)
+	// mastery 已无锁：不带/带过期 mtime 都应成功（服务端 CAS 自愈）
+	if r := postJSON(t, ts.URL+"/api/notes/mastery", `{"path":"课程/知识点.md","value":2,"mtime":1}`); r.StatusCode != 200 {
+		t.Fatalf("stale mastery: %d want 200", r.StatusCode)
+	}
+	data, _ = os.ReadFile(note)
+	if !bytes.Contains(data, []byte("mastery: 2")) {
+		t.Fatalf("stale mastery content: %q", data)
 	}
 }
 

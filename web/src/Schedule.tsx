@@ -91,25 +91,24 @@ function meter(n: Note) {
 function offset(n: number) {
   return n < 0 ? "已过期" : n === 0 ? "今天" : n === 1 ? "明天" : n + " 天后";
 }
-async function setMastery(
-  path: string,
-  value: number,
-  mtime: number,
-  refresh: () => void,
-  fail: (m: string) => void,
-) {
-  try {
-    const r = await fetch("/api/notes/mastery", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path, value, mtime }),
-    });
-    if (!r.ok) throw new Error(await r.text());
-    fail("");
-    refresh();
-  } catch (e) {
-    fail(e instanceof Error ? e.message : String(e));
-  }
+let masteryChain: Promise<void> = Promise.resolve();
+function setMastery(path: string, value: number, refresh: () => void, fail: (m: string) => void) {
+  // 串行化快速连点：服务端 CAS 自愈，最终值 = 最后一次点击
+  masteryChain = masteryChain.then(async () => {
+    try {
+      const r = await fetch("/api/notes/mastery", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path, value }),
+      });
+      if (!r.ok) throw new Error(await r.text());
+      fail("");
+      refresh();
+    } catch (e) {
+      fail(e instanceof Error ? e.message : String(e));
+    }
+  });
+  return masteryChain;
 }
 function Section({
   name,
@@ -630,12 +629,7 @@ export function Schedule(p: Props & { page: "home" | "planner" }) {
       const r = await fetch("/api/tasks/check", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          path: e.path,
-          at: e.at,
-          done: !e.done,
-          mtime: p.overview.notes[e.path]?.mtime ?? 0,
-        }),
+        body: JSON.stringify({ path: e.path, at: e.at, done: !e.done }),
       });
       if (!r.ok) throw new Error(await r.text());
       p.refresh();
@@ -728,7 +722,7 @@ export function Metadata({
                   key={v}
                   title={MASTERY[v]}
                   className={v === n.mastery ? "on" : ""}
-                  onClick={() => setMastery(n.path, v, n.mtime ?? 0, refresh, setErr)}
+                  onClick={() => setMastery(n.path, v, refresh, setErr)}
                 >
                   {v}
                 </button>

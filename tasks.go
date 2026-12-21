@@ -29,7 +29,6 @@ func appendTasks(a *app) http.HandlerFunc {
 	type req struct {
 		Path  string     `json:"path"`
 		Items []taskItem `json:"items"`
-		Mtime int64      `json:"mtime"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		in, ok := decodeBody[req](w, r, 64<<10)
@@ -60,10 +59,7 @@ func appendTasks(a *app) http.HandlerFunc {
 			return
 		}
 		slash := filepath.FromSlash(in.Path)
-		if info, err := a.root.Stat(slash); err == nil && in.Mtime != 0 && info.ModTime().UnixNano() != in.Mtime {
-			http.Error(w, "计划笔记已在其他程序中被修改，请刷新后重试。", 409)
-			return
-		}
+		// 追加为增内容操作：读取当前字节后校验未变再写，避免覆盖并发修改。
 		data, err := readRaw(a.root, slash, 4<<20)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
@@ -99,10 +95,9 @@ type taskItem struct {
 // files keep their endings.
 func checkTask(a *app) http.HandlerFunc {
 	type req struct {
-		Path  string `json:"path"`
-		At    int    `json:"at"`
-		Done  bool   `json:"done"`
-		Mtime int64  `json:"mtime"`
+		Path string `json:"path"`
+		At   int    `json:"at"`
+		Done bool   `json:"done"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		in, ok := decodeBody[req](w, r, 16<<10)
@@ -117,10 +112,6 @@ func checkTask(a *app) http.HandlerFunc {
 		info, err := a.root.Stat(slash)
 		if err != nil || !info.Mode().IsRegular() {
 			http.Error(w, "笔记不存在或已移动", 404)
-			return
-		}
-		if in.Mtime != 0 && info.ModTime().UnixNano() != in.Mtime {
-			http.Error(w, "任务列表已被修改，请刷新后重试。", 409)
 			return
 		}
 		data, err := readRaw(a.root, slash, 4<<20)
