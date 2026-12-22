@@ -61,12 +61,12 @@ types:
 默认仅限本机。若要从同一可信局域网访问，需准备与电脑私网 IPv4 匹配、且手机已信任的 HTTPS 证书，私钥和证书放在 Vault 外。以下为示例，替换成实际地址与路径。
 
 ```powershell
-.\StudyBoard.exe -vault ".\StudyVault" -listen 192.168.1.8 -cert "D:\TLS\cert.pem" -key "D:\TLS\key.pem"
+.\StudyBoard.exe -vault ".\StudyVault" -listen <局域网IP> -cert "<证书目录>\cert.pem" -key "<证书目录>\key.pem"
 ```
 
 在手机浏览器打开终端显示的 HTTPS 地址。
 
-**Tailscale 方式**：若访问设备都在同一 Tailnet，服务保持回环绑定，在树莓派上执行 `tailscale serve --bg --https=8445 http://127.0.0.1:7645`，即可通过 `https://<机器名>.ts.net:8445` 访问——自动 HTTPS、设备身份认证，无需证书管理；使用独立端口，不占用 443 主入口。用户名为 `study`，密码每次启动时随机生成并显示在本机终端。登录者能读取整个可见库、上传并使用 Agent。仅限个人设备，不要把端口开放到公网。手机端与电脑端读取同一文件夹，页面布局与设置各自独立。
+**Tailscale 方式**：若访问设备都在同一 Tailnet，服务保持回环绑定，在树莓派上执行 `tailscale serve --bg --https=8443 http://127.0.0.1:7645`，即可通过 `https://<机器名>.ts.net:8443` 访问——自动 HTTPS、设备身份认证，无需证书管理；使用独立端口，不占用 443 主入口。用户名为 `study`，密码每次启动时随机生成并显示在本机终端。登录者能读取整个可见库、上传并使用 Agent。仅限个人设备，不要把端口开放到公网。手机端与电脑端读取同一文件夹，页面布局与设置各自独立。
 
 ## 源码构建
 
