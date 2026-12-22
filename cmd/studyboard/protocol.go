@@ -1,6 +1,8 @@
 package main
 
 import (
+	"studyboard/assets"
+
 	"bytes"
 	"errors"
 	"io"
@@ -110,7 +112,7 @@ func splitFrontmatter(data []byte, p *properties) ([]byte, error) {
 func (o *overview) warn(file, msg string) { o.Issues = append(o.Issues, file+" · "+msg) }
 func (o *overview) loadConfig(root *os.Root) protocol {
 	var cfg protocol
-	defaults, _ := starter.ReadFile("vault-template/protocol.config.yaml")
+	defaults, _ := assets.Starter.ReadFile("vault-template/protocol.config.yaml")
 	yaml.Unmarshal(defaults, &cfg)
 	if data, err := readMarkdown(root, "protocol.config.yaml", 256<<10); err == nil {
 		var custom protocol

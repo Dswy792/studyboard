@@ -1,13 +1,14 @@
 package main
 
 import (
+	"studyboard/assets"
+
 	"bufio"
 	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,9 +22,6 @@ import (
 	"strings"
 	"time"
 )
-
-//go:embed core/templates/*.md
-var roles embed.FS
 
 type chatTurn struct {
 	Role    string   `json:"role"`
@@ -96,7 +94,7 @@ func parseCommand(head string) string {
 }
 
 func templateBackend(role string) string {
-	data, err := roles.ReadFile("core/templates/" + role + ".md")
+	data, err := assets.Roles.ReadFile("core/templates/" + role + ".md")
 	if err != nil {
 		return "codex"
 	}
@@ -172,7 +170,7 @@ func (a agent) answer(w http.ResponseWriter, r *http.Request) {
 	}
 	workDir := filepath.Join(a.dir, filepath.FromSlash(scope))
 	// Use the role body only. Execution is fixed by the server, never by user input.
-	template, err := roles.ReadFile("core/templates/" + turn.Role + ".md")
+	template, err := assets.Roles.ReadFile("core/templates/" + turn.Role + ".md")
 	if err != nil {
 		http.Error(w, "无法加载角色", 500)
 		return

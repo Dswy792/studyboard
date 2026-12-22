@@ -1,22 +1,20 @@
 package main
 
 import (
-	"embed"
+	"studyboard/assets"
+
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-//go:embed all:vault-template
-var starter embed.FS
-
 // Only create a new directory. Never merge starter files into an existing Vault.
 func initialize(name string) error {
 	if err := os.Mkdir(name, 0755); err != nil {
 		return fmt.Errorf("请选择一个尚不存在的目录: %w", err)
 	}
-	content, err := fs.Sub(starter, "vault-template")
+	content, err := fs.Sub(assets.Starter, "vault-template")
 	if err != nil {
 		return err
 	}

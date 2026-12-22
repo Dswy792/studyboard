@@ -1,5 +1,6 @@
 node_modules/
-web/dist/
+/web/dist/
+/assets/web/dist/
 /studyboard
 *.exe*
 StudyBoard-linux
@@ -11,5 +12,3 @@ config.local.yaml
 /StudyVault/
 *.key
 *.pem
-# Personal course content stays out of the repository.
-vault-template/课程/

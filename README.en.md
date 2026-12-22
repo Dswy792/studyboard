@@ -56,7 +56,7 @@ Sessions continue per course directory: with a course scope selected, the assist
 | `-agent off` | Disable model requests; material, upload and mastery editing remain. |
 | `-agent-write` | Additionally enable the ingest/curator roles, which run with write-capable tools and may modify files. |
 
-Role templates live in `core/templates/`, embedded at build time. The `command:` field is a registry key, not an arbitrary command line — execution arguments are always constructed server-side. With `-agent-write`, the role dropdown exposes the write roles. Verify answers and citations yourself; state the scope clearly and back up before asking for reorganization.
+Role templates live in `assets/core/templates/`, embedded at build time. The `command:` field is a registry key, not an arbitrary command line — execution arguments are always constructed server-side. With `-agent-write`, the role dropdown exposes the write roles. Verify answers and citations yourself; state the scope clearly and back up before asking for reorganization.
 
 ## Mobile access
 
@@ -76,11 +76,11 @@ Requires Go 1.25+, Node.js 24 and npm. From the project root:
 npm --prefix web ci
 npm --prefix web run build
 go test ./...
-go build -trimpath -ldflags="-s -w" -o StudyBoard.exe .
+go build -trimpath -ldflags="-s -w" -o StudyBoard.exe ./cmd/studyboard
 ```
 
 The Go side stays `gofmt`/`go vet`/`go test` clean. The frontend, PDF support files, vault templates and role templates are embedded into the Go binary; deployment needs neither Node.js nor Go.
 
 ## Privacy
 
-`vault-template/课程/` (personal course content) and `StudyVault/` (runtime data) are excluded from version control via `.gitignore`; the repository contains only the implementation and generic templates. Personal study material, verification scripts and build artifacts likewise stay out of version control.
+Build output `assets/web/dist/`, personal study material and runtime data stay out of version control via `.gitignore`; `vault-template` ships only generic templates plus one removable neutral sample course.

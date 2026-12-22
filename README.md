@@ -54,7 +54,7 @@ types:
 | `-agent off` | 关闭模型请求，保留资料、上传与掌握度编辑功能。 |
 | `-agent-write` | 额外开放「资料整理」「复习维护」，这两个角色以可写工具运行，可能修改文件。 |
 
-角色模板在 `core/templates/` 中，构建时嵌入；`command:` 字段是后端注册表的键，不是任意命令行，执行参数始终由服务端构造。开启 `-agent-write` 时，角色下拉框才出现可写选项。回答与引用请自行核对；需要整理时请明确说明改动范围并先备份。
+角色模板在 `assets/core/templates/` 中，构建时嵌入；`command:` 字段是后端注册表的键，不是任意命令行，执行参数始终由服务端构造。开启 `-agent-write` 时，角色下拉框才出现可写选项。回答与引用请自行核对；需要整理时请明确说明改动范围并先备份。
 
 ## 手机访问
 
@@ -74,11 +74,11 @@ types:
 npm --prefix web ci
 npm --prefix web run build
 go test ./...
-go build -trimpath -ldflags="-s -w" -o StudyBoard.exe .
+go build -trimpath -ldflags="-s -w" -o StudyBoard.exe ./cmd/studyboard
 ```
 
 Go 侧保持 `gofmt`、`go vet`、`go test` 全绿。前端、PDF 支持文件、Vault 模板与角色模板都嵌入 Go 程序，部署无需 Node.js 或 Go。
 
 ## 隐私
 
-`vault-template/课程/` 目录（个人课程内容）与 `StudyVault/`（运行时数据）通过 `.gitignore` 排除在版本库之外，仓库只包含实现与通用模板。个人学习资料、验证脚本和构建产物同样留在版本管理之外。
+构建产物 `assets/web/dist/`、个人学习资料与运行时数据通过 `.gitignore` 排除在版本库之外；`vault-template` 只包含通用模板与一个可删除的中性示例课程。

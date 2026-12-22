@@ -1,10 +1,11 @@
 package main
 
 import (
+	"studyboard/assets"
+
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"embed"
 	"flag"
 	"fmt"
 	"io/fs"
@@ -17,9 +18,6 @@ import (
 	"runtime"
 	"time"
 )
-
-//go:embed all:web/dist
-var assets embed.FS
 
 func main() {
 	vault := flag.String("vault", "", "Path to an existing Vault")
@@ -82,7 +80,7 @@ func main() {
 		log.Fatal(err)
 	}
 	defer root.Close()
-	web, err := fs.Sub(assets, "web/dist")
+	web, err := fs.Sub(assets.Dist, "web/dist")
 	if err != nil {
 		log.Fatal(err)
 	}
