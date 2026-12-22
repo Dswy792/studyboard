@@ -16,10 +16,10 @@ StudyBoard reads review material and schedules from an Obsidian Vault. Study rec
 
 ```powershell
 .\StudyBoard.exe -vault "D:\Notes\ExistingVault"
-.\StudyBoard.exe -init -vault "D:\Notes\NewVault" -port 7646
+.\StudyBoard.exe -vault "D:\Notes\NewVault" -port 7646
 ```
 
-With `-vault`, open the URL shown in the console (default [local workspace](http://127.0.0.1:7645)). `-init` only creates a new directory.
+With `-vault`, open the URL shown in the console (default [local workspace](http://127.0.0.1:7645)).
 
 ## Using the workspace
 
@@ -56,7 +56,7 @@ Sessions continue per course directory: with a course scope selected, the assist
 | `-agent off` | Disable model requests; material, upload and mastery editing remain. |
 | `-agent-write` | Additionally enable the ingest/curator roles, which run with write-capable tools and may modify files. |
 
-Role templates live in `assets/core/templates/`, embedded at build time. The `command:` field is a registry key, not an arbitrary command line — execution arguments are always constructed server-side. With `-agent-write`, the role dropdown exposes the write roles. Verify answers and citations yourself; state the scope clearly and back up before asking for reorganization.
+Roles are hc templates (file-state, freely editable): templates whose `command:` starts with `pi` take the dedicated rpc adapter (streaming, structured abort); all other backends are driven through hc-native run/send. Agent processes are hosted by hc and reconnected automatically after a restart. With `-agent-write`, the role dropdown exposes the write roles. Verify answers and citations yourself; state the scope clearly and back up before asking for reorganization.
 
 ## Mobile access
 
@@ -83,4 +83,4 @@ The Go side stays `gofmt`/`go vet`/`go test` clean. The frontend, PDF support fi
 
 ## Privacy
 
-Build output `assets/web/dist/`, personal study material and runtime data stay out of version control via `.gitignore`; `vault-template` ships only generic templates plus one removable neutral sample course.
+Build output `assets/web/dist/`, personal study material and runtime data stay out of version control via `.gitignore`; `vault-template/` ships only generic templates plus one removable neutral sample course; agent role prompts live in `hc-templates/`.

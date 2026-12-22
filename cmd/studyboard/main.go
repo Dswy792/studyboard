@@ -23,7 +23,6 @@ func main() {
 	vault := flag.String("vault", "", "Path to an existing Vault")
 	port := flag.Int("port", 7645, "Listening port")
 	mode := flag.String("agent", "herdr", "Agent transport: herdr or off")
-	initVault := flag.Bool("init", false, "Create a new starter Vault before opening it")
 	host := flag.String("listen", "127.0.0.1", "Loopback or a specific private IPv4 address")
 	cert := flag.String("cert", "", "HTTPS certificate PEM")
 	key := flag.String("key", "", "HTTPS private key PEM")
@@ -43,9 +42,6 @@ func main() {
 			log.Fatal(e)
 		}
 		*vault = filepath.Join(filepath.Dir(bin), "StudyVault")
-		if _, e = os.Stat(*vault); os.IsNotExist(e) {
-			*initVault = true
-		}
 	}
 	ip := net.ParseIP(*host)
 	secure := *cert != "" && *key != ""
@@ -70,11 +66,6 @@ func main() {
 			}
 		}
 	}
-	if *initVault {
-		if err := initialize(*vault); err != nil {
-			log.Fatal(err)
-		}
-	}
 	root, err := os.OpenRoot(*vault)
 	if err != nil {
 		log.Fatal(err)
@@ -95,15 +86,7 @@ func main() {
 	registerFiles(mux, a, cache)
 	registerUpload(mux, a)
 	registerNotes(mux, a)
-	agentMgr := NewAgentManager(abs)
-	agentMgr.AutoRegister(a.cfg.agentWrite)
-	mux.HandleFunc("GET /api/agents", agentMgr.handleList)
-	mux.HandleFunc("POST /api/agents", agentMgr.handleCreate)
-	mux.HandleFunc("POST /api/agents/{name}/messages", agentMgr.handleMessage)
-	mux.HandleFunc("POST /api/agents/{name}/abort", agentMgr.handleAbort)
-	if err := registerAgent(mux, a); err != nil {
-		log.Fatal(err)
-	}
+	registerAgentRoutes(mux, NewAgentManager(abs, a.cfg.agentWrite))
 	mux.Handle("GET /", http.FileServerFS(web))
 	ln, e := net.Listen("tcp4", fmt.Sprintf("%s:%d", ip.String(), *port))
 	if e != nil && interactive && !secure {

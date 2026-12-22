@@ -1,8 +1,6 @@
 package main
 
 import (
-	"studyboard/assets"
-
 	"bytes"
 	"errors"
 	"io"
@@ -110,10 +108,28 @@ func splitFrontmatter(data []byte, p *properties) ([]byte, error) {
 	return data[min(len(data), end+8):], yaml.Unmarshal(data[3:end+3], p)
 }
 func (o *overview) warn(file, msg string) { o.Issues = append(o.Issues, file+" · "+msg) }
+
+// defaultProtocol is the built-in mapping; the vault's protocol.config.yaml overrides it.
+func defaultProtocol() protocol {
+	return protocol{
+		Types: map[string]rule{
+			"resource":   {View: "resource"},
+			"course":     {View: "course"},
+			"chapter":    {View: "chapter"},
+			"concept":    {View: "concept"},
+			"exam":       {View: "exam", Date: "date"},
+			"deadline":   {View: "deadline", Date: "due", Tasks: true},
+			"assignment": {View: "deadline", Date: "due", Tasks: true},
+			"slides":     {View: "deadline", Date: "present_at", Tasks: true},
+			"plan":       {View: "plan", Tasks: true},
+			"daily":      {View: "daily", Date: "date", Tasks: true},
+		},
+		Exclude: []string{"Inbox", "00-Inbox", "Templates", "99-Templates", "模板", "99-模板", ".obsidian"},
+	}
+}
+
 func (o *overview) loadConfig(root *os.Root) protocol {
-	var cfg protocol
-	defaults, _ := assets.Starter.ReadFile("vault-template/protocol.config.yaml")
-	yaml.Unmarshal(defaults, &cfg)
+	cfg := defaultProtocol()
 	if data, err := readMarkdown(root, "protocol.config.yaml", 256<<10); err == nil {
 		var custom protocol
 		if yaml.Unmarshal(data, &custom) != nil {

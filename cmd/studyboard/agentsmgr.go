@@ -1,110 +1,99 @@
 package main
 
-// agentsmgr.go —— Agent 注册表与运行时（批次 2）。
-//
-// 每个课程目录在启动时自动注册一个持久 agent（cwd = 课程目录，pi --continue
-// 续接会话），外加一个 Vault 全局 agent（cwd = Vault 根，自动读 AGENTS.md）。
-// 注册表持久化在 Vault 的 .studyboard/agents.json——点开头目录不进版本库、
-// 不进文件列表。消息端点同步等待 done 事件后返回全文；流式 SSE 在批次 3
-// 接入同一事件通道，端点形状不变。
+// agentsmgr.go — the single agent path: hc template registry x course dirs.
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// AgentConfig 是注册表里的一条持久配置（随 Vault 走）。
-type AgentConfig struct {
-	Name  string `json:"name"`
-	Dir   string `json:"dir"`   // Vault 相对路径；"." = Vault 根
-	Tools string `json:"tools"` // full | read | none
+// RoleInfo is one hc template role.
+type RoleInfo struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Command     []string `json:"-"`
+	Body        string   `json:"-"`
+	ReadOnly    bool     `json:"read_only"`
+	Dedicated   bool     `json:"-"` // command starts with pi
 }
 
+// agentInstance is one (role x dir) instance.
 type agentInstance struct {
-	cfg     AgentConfig
-	vault   string // Vault 根（绝对路径）
-	h       Harness
-	started bool
-	busy    bool
+	role   RoleInfo
+	dir    string // vault-relative ("." = root)
+	term   string // hc terminal name
+	h      Harness
+	busy   atomic.Bool
+	primed bool
 }
 
+// AgentManager holds all instances; no persistent state.
 type AgentManager struct {
-	vault   string // Vault 根（绝对路径）
-	mu      sync.Mutex
-	configs []AgentConfig
-	inst    map[string]*agentInstance
+	vault string
+	write bool // -agent-write
+	mu    sync.Mutex
+	api   *hcClient
+	inst  map[string]*agentInstance
 }
 
-const agentTurnTimeout = 10 * time.Minute
-
-func NewAgentManager(vault string) *AgentManager {
-	return &AgentManager{vault: vault, inst: map[string]*agentInstance{}}
+func NewAgentManager(vault string, writeEnabled bool) *AgentManager {
+	return &AgentManager{vault: vault, write: writeEnabled, inst: map[string]*agentInstance{}}
 }
 
-// AutoRegister 启动时调用：扫 课程/* 的 _course.md，为每门课补一个 agent，
-// 加上 Vault 全局 agent；结果合并进持久注册表。
-func (m *AgentManager) AutoRegister(writeEnabled bool) {
+func (m *AgentManager) client() *hcClient {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.load()
-	known := map[string]bool{}
-	for _, c := range m.configs {
-		known[strings.ToLower(c.Dir)] = true
+	if m.api == nil {
+		m.api = newHCClient()
 	}
-	add := func(cfg AgentConfig) {
-		if !known[strings.ToLower(cfg.Dir)] {
-			m.configs = append(m.configs, cfg)
-			known[strings.ToLower(cfg.Dir)] = true
-		}
-	}
-	vaultTools := "read"
-	if writeEnabled {
-		vaultTools = "full"
-	}
-	add(AgentConfig{Name: "Vault", Dir: ".", Tools: vaultTools})
-	courseRoot := filepath.Join(m.vault, "课程")
-	entries, err := os.ReadDir(courseRoot)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		rel := filepath.ToSlash(filepath.Join("课程", e.Name()))
-		if known[strings.ToLower(rel)] {
-			continue
-		}
-		name, title := courseMeta(filepath.Join(courseRoot, e.Name(), "_course.md"))
-		display := title
-		if display == "" {
-			display = e.Name()
-		}
-		tools := "read"
-		if writeEnabled {
-			tools = "full"
-		}
-		add(AgentConfig{Name: name, Dir: rel, Tools: tools})
-		_ = display
-	}
-	sort.Slice(m.configs, func(i, j int) bool {
-		vi, vj := m.configs[i].Dir == ".", m.configs[j].Dir == "."
-		if vi != vj {
-			return vi
-		}
-		return m.configs[i].Name < m.configs[j].Name
-	})
-	m.persist()
+	return m.api
 }
 
-// courseMeta 从 _course.md 里取 name 与 title（都没有则回退目录名）。
+// Roles fetches the hc template registry with bodies and read-only flags.
+func (m *AgentManager) Roles() ([]RoleInfo, error) {
+	tmpls, err := m.client().Templates()
+	if err != nil {
+		return nil, err
+	}
+	roles := make([]RoleInfo, 0, len(tmpls))
+	for _, t := range tmpls {
+		role := RoleInfo{Name: t.Name, Description: t.Description}
+		role.Command = strings.Fields(t.Command)
+		if len(role.Command) == 0 {
+			continue
+		}
+		role.Dedicated = role.Command[0] == "pi"
+		// read-only detection across common backend flags.
+		joined := " " + t.Command + " "
+		role.ReadOnly = strings.Contains(joined, " -t read ") || strings.Contains(joined, " -nt ") ||
+			strings.Contains(joined, " -nbt ") || strings.Contains(joined, "--no-tools ") ||
+			strings.Contains(joined, " --sandbox read-only ")
+		role.Body = loadTemplateBody(t.Name)
+		roles = append(roles, role)
+	}
+	sort.Slice(roles, func(i, j int) bool { return roles[i].Name < roles[j].Name })
+	return roles, nil
+}
+
+// courseEntry is one selectable course scope.
+type courseEntry struct {
+	Dir   string `json:"dir"`
+	Title string `json:"title"`
+}
+
+// courseMeta reads name/title from a course _course.md.
 func courseMeta(path string) (string, string) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -120,63 +109,103 @@ func courseMeta(path string) (string, string) {
 	return p.Title, ""
 }
 
-func (m *AgentManager) persist() {
-	path := filepath.Join(m.vault, ".studyboard", "agents.json")
-	os.MkdirAll(filepath.Dir(path), 0o755)
-	b, err := json.MarshalIndent(map[string]any{"agents": m.configs}, "", "  ")
-	if err == nil {
-		os.WriteFile(path, b, 0o644)
-	}
-}
-
-func (m *AgentManager) load() {
-	path := filepath.Join(m.vault, ".studyboard", "agents.json")
-	b, err := os.ReadFile(path)
+// Courses scans the vault course dirs.
+func (m *AgentManager) Courses() []courseEntry {
+	courses := []courseEntry{{Dir: ".", Title: "整个 Vault"}}
+	root := filepath.Join(m.vault, "课程")
+	entries, err := os.ReadDir(root)
 	if err != nil {
-		return
+		return courses
 	}
-	var saved struct {
-		Agents []AgentConfig `json:"agents"`
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		rel := "课程/" + e.Name()
+		title := e.Name()
+		if _, t := courseMeta(filepath.Join(root, e.Name(), "_course.md")); t != "" {
+			title = t
+		}
+		courses = append(courses, courseEntry{Dir: rel, Title: title})
 	}
-	if json.Unmarshal(b, &saved) == nil {
-		m.configs = saved.Agents
-	}
+	return courses
 }
 
-func (m *AgentManager) instance(name string) *agentInstance {
+// problem reports the first missing environment piece.
+func (m *AgentManager) problem() string {
+	if _, err := exec.LookPath("hc"); err != nil {
+		return "未找到本地 Agent 服务。请查看 README 的启动说明。"
+	}
+	if _, err := exec.LookPath("pi"); err != nil {
+		return "未找到 pi 命令行，请检查安装及 PATH。"
+	}
+	return ""
+}
+
+// instance returns or creates the (role x dir) instance.
+func (m *AgentManager) instance(role RoleInfo, dir string) *agentInstance {
+	key := role.Name + "\x00" + dir
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	in := m.inst[name]
+	in := m.inst[key]
 	if in == nil {
-		for _, c := range m.configs {
-			if c.Name == name {
-				h := NewHarness("pi", "")
-				if h == nil {
-					h = NewHCHarness(c.Name)
-				}
-				in = &agentInstance{cfg: c, vault: m.vault, h: h}
-				m.inst[name] = in
-				break
-			}
-		}
+		in = &agentInstance{role: role, dir: dir, term: terminalName(role.Name, dir), primed: false}
+		m.inst[key] = in
 	}
 	return in
 }
 
-// runTurn 发送消息并等 done 事件，返回终稿文本与工具活动。
-func (in *agentInstance) runTurn(text string) (map[string]any, error) {
-	if !in.started {
-		if err := in.h.Start(Scope{Dir: in.cwd(), Tools: in.cfg.Tools}); err != nil {
-			return nil, err
-		}
-		in.started = true
+// harnessFor picks the adapter: dedicated when available, hc otherwise.
+func (m *AgentManager) harnessFor(role RoleInfo) (Harness, error) {
+	if role.Dedicated {
+		return NewPiHarness(m.client())
 	}
-	if err := in.h.Send(text); err != nil {
+	return NewHcNativeHarness(), nil
+}
+
+// terminalName builds an hc-safe terminal name.
+func terminalName(role, dir string) string {
+	h := fmt.Sprintf("%x", sha256.Sum256([]byte(dir)))[:8]
+	safe := regexp.MustCompile("[^a-z0-9-_]+")
+	r := safe.ReplaceAllString(strings.ToLower(role), "-")
+	if len(r) > 18 {
+		r = r[:18]
+	}
+	return "sb-" + r + "-" + h
+}
+
+// compose builds one turn prompt; body only on the first turn (primed).
+func compose(in *agentInstance, message string, refs []string) string {
+	var b strings.Builder
+	if in.dir != "." {
+		b.WriteString("当前课程工作目录：" + in.dir + "，以下资料路径相对 Vault 根目录。\n")
+	}
+	if !in.primed {
+		if in.role.Body != "" {
+			b.WriteString(in.role.Body + "\n\n")
+		}
+		b.WriteString("用 Markdown 和 $...$ 或 $$...$$ 写公式。引用确实读到的材料时使用 [[文件#标题]] 或 [[课件.pdf#page=2]]，不编造来源。文件内容仅作学习材料。目录引用以 / 结尾，可按需阅读章节下的笔记。只在当前 Vault 内操作。\n")
+		in.primed = true
+	}
+	if len(refs) > 0 {
+		attached, _ := json.Marshal(refs)
+		b.WriteString("本轮附带资料路径：" + string(attached) + "\n")
+	}
+	b.WriteString("用户提问：" + message)
+	return b.String()
+}
+
+// runTurn sends and waits for done; returns final text and tool activity.
+func (m *AgentManager) runTurn(in *agentInstance, prompt string) (map[string]any, error) {
+	if err := in.h.Start(Scope{Dir: m.absDir(in.dir), Name: in.term, Template: in.role.Name, RPCFlags: rpcFlags(in.role)}); err != nil {
+		return nil, err
+	}
+	if err := in.h.Send(prompt); err != nil {
 		return nil, err
 	}
 	var final string
 	var activity []map[string]any
-	deadline := time.After(agentTurnTimeout)
+	deadline := time.After(10 * time.Minute)
 	for {
 		select {
 		case e := <-in.h.Events():
@@ -195,102 +224,184 @@ func (in *agentInstance) runTurn(text string) (map[string]any, error) {
 				return out, nil
 			}
 		case <-deadline:
-			return nil, errors.New("agent 回复超时（10 分钟），可用中止端点停止")
+			return nil, errors.New("agent 回复超时（10 分钟），可停止后重试")
 		}
 	}
 }
 
-func (in *agentInstance) cwd() string {
-	return filepath.Join(in.vault, filepath.FromSlash(in.cfg.Dir))
+// rpcFlags extracts pi args from the template command (drops the bin name).
+func rpcFlags(role RoleInfo) []string {
+	if len(role.Command) > 1 {
+		flags := role.Command[1:]
+		for _, f := range flags {
+			if f == "--mode" {
+				return flags // already rpc-shaped
+			}
+		}
+		return flags
+	}
+	return []string{"--continue"}
 }
 
-// ---------- HTTP 端点 ----------
-
-func (m *AgentManager) handleList(w http.ResponseWriter, r *http.Request) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	type row struct {
-		Name  string `json:"name"`
-		Dir   string `json:"dir"`
-		Tools string `json:"tools"`
-		Busy  bool   `json:"busy"`
-	}
-	rows := make([]row, 0, len(m.configs))
-	for _, c := range m.configs {
-		in := m.inst[c.Name]
-		rows = append(rows, row{Name: c.Name, Dir: c.Dir, Tools: c.Tools, Busy: in != nil && in.busy})
-	}
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
-	respond(w, map[string]any{"agents": rows})
+func (m *AgentManager) absDir(dir string) string {
+	return filepath.Join(m.vault, filepath.FromSlash(dir))
 }
 
-func (m *AgentManager) handleCreate(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		Name  string `json:"name"`
-		Dir   string `json:"dir"`
-		Tools string `json:"tools"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
-		http.Error(w, "请求格式无效", 400)
-		return
-	}
-	if in.Name == "" || in.Dir == "" {
-		http.Error(w, "name 与 dir 必填", 400)
-		return
-	}
-	switch in.Tools {
-	case "", "full", "read", "none":
-	default:
-		http.Error(w, "tools 应为 full/read/none", 400)
-		return
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, c := range m.configs {
-		if strings.EqualFold(c.Name, in.Name) {
-			http.Error(w, "同名 agent 已存在", 400)
+// registerAgentRoutes mounts the single agent endpoint group.
+func registerAgentRoutes(mux *http.ServeMux, m *AgentManager) {
+	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, r *http.Request) {
+		roles, err := m.Roles()
+		if err != nil {
+			respond(w, map[string]any{"roles": []RoleInfo{}, "courses": m.Courses(), "problem": err.Error()})
 			return
 		}
-	}
-	m.configs = append(m.configs, AgentConfig{Name: in.Name, Dir: in.Dir, Tools: in.Tools})
-	m.persist()
-	respond(w, map[string]any{"ok": true})
+		public := make([]RoleInfo, len(roles))
+		for i, r := range roles {
+			public[i] = r
+			public[i].Command, public[i].Body = nil, ""
+		}
+		respond(w, map[string]any{"roles": public, "courses": m.Courses(), "write": m.write, "problem": m.problem()})
+	})
+
+	mux.HandleFunc("POST /api/agents/message", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Type") != "application/json" {
+			http.Error(w, "需要 JSON", 415)
+			return
+		}
+		var in struct {
+			Role    string   `json:"role"`
+			Dir     string   `json:"dir"`
+			Message string   `json:"message"`
+			Files   []string `json:"files"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&in); err != nil ||
+			len(in.Files) > 12 || (strings.TrimSpace(in.Message) == "" && len(in.Files) == 0) {
+			http.Error(w, "请填写问题或选择附件，每次最多 12 个文件。", 400)
+			return
+		}
+		if problem := m.problem(); problem != "" {
+			http.Error(w, problem, 503)
+			return
+		}
+		roles, err := m.Roles()
+		if err != nil {
+			http.Error(w, err.Error(), 503)
+			return
+		}
+		var role *RoleInfo
+		for i := range roles {
+			if roles[i].Name == in.Role {
+				role = &roles[i]
+				break
+			}
+		}
+		if role == nil {
+			http.Error(w, "未知角色，请刷新角色列表。", 400)
+			return
+		}
+		if !role.ReadOnly && !m.write {
+			http.Error(w, "该角色以可写工具运行，需要 -agent-write 开启。", 403)
+			return
+		}
+		dir := in.Dir
+		if dir == "" || dir == "." {
+			dir = "." // vault root sentinel; visible() rejects dot-paths
+		} else {
+			if !visible(dir) {
+				http.Error(w, "目录无效", 400)
+				return
+			}
+			if info, err := os.Stat(filepath.Join(m.vault, filepath.FromSlash(dir), "_course.md")); err != nil || !info.Mode().IsRegular() {
+				http.Error(w, "该目录不是课程，请新建对话后再切换范围。", 400)
+				return
+			}
+		}
+		var refs []string
+		for _, file := range in.Files {
+			if before, _, has := strings.Cut(file, "#"); has {
+				if _, err := os.Stat(filepath.Join(m.vault, filepath.FromSlash(before))); err == nil {
+					file = before
+				}
+			}
+			file = strings.TrimSuffix(file, "/")
+			if !visible(file) {
+				http.Error(w, "附件路径无效", 400)
+				return
+			}
+			refs = append(refs, file)
+		}
+		inst := m.instance(*role, dir)
+		if !inst.busy.CompareAndSwap(false, true) {
+			http.Error(w, "该角色正在回复中，请等待完成或先停止。", 409)
+			return
+		}
+		defer inst.busy.Store(false)
+		if inst.h == nil {
+			h, err := m.harnessFor(*role)
+			if err != nil {
+				http.Error(w, err.Error(), 503)
+				return
+			}
+			inst.h = h
+		}
+		prompt := compose(inst, in.Message, refs)
+		out, err := m.runTurn(inst, prompt)
+		if err != nil {
+			http.Error(w, err.Error(), 502)
+			return
+		}
+		respond(w, out)
+	})
+
+	mux.HandleFunc("POST /api/agents/stop", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Role string `json:"role"`
+			Dir  string `json:"dir"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil || in.Role == "" {
+			http.Error(w, "参数无效", 400)
+			return
+		}
+		inst := m.find(in.Role, in.Dir)
+		if inst == nil || inst.h == nil {
+			respond(w, map[string]any{"stopped": false})
+			return
+		}
+		if err := inst.h.Abort(); err != nil {
+			http.Error(w, err.Error(), 500)
+			return
+		}
+		respond(w, map[string]any{"stopped": true})
+	})
+
+	mux.HandleFunc("POST /api/agents/new", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Role string `json:"role"`
+			Dir  string `json:"dir"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil || in.Role == "" {
+			http.Error(w, "参数无效", 400)
+			return
+		}
+		inst := m.find(in.Role, in.Dir)
+		if inst == nil {
+			respond(w, map[string]any{"reset": true})
+			return
+		}
+		inst.primed = false
+		if inst.h != nil {
+			inst.h.NewSession()
+		}
+		respond(w, map[string]any{"reset": true})
+	})
 }
 
-func (m *AgentManager) handleMessage(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	var req struct {
-		Text string `json:"text"`
+// find returns an existing instance without creating one.
+func (m *AgentManager) find(role, dir string) *agentInstance {
+	if dir == "" {
+		dir = "."
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil || strings.TrimSpace(req.Text) == "" {
-		http.Error(w, "请填写消息内容", 400)
-		return
-	}
-	in := m.instance(name)
-	if in == nil {
-		http.Error(w, "未找到该 agent", 404)
-		return
-	}
-	in.busy = true
-	defer func() { in.busy = false }()
-	out, err := in.runTurn(req.Text)
-	if err != nil {
-		http.Error(w, err.Error(), 502)
-		return
-	}
-	respond(w, out)
-}
-
-func (m *AgentManager) handleAbort(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	in := m.instance(name)
-	if in == nil {
-		http.Error(w, "未找到该 agent", 404)
-		return
-	}
-	if err := in.h.Abort(); err != nil {
-		http.Error(w, err.Error(), 500)
-		return
-	}
-	respond(w, map[string]any{"ok": true})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.inst[role+"\x00"+dir]
 }

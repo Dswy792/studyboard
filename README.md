@@ -6,17 +6,17 @@ StudyBoard 从 Obsidian Vault 读取复习资料和日程。学习记录保留�
 
 ## 第一次使用
 
-1. 把压缩包解压到自己可写的文件夹。双击 `StudyBoard.exe`，程序会在旁边新建 `StudyVault` 并打开浏览器。已有同名文件夹时直接读取，不向其中补写模板。
+1. 把压缩包解压到自己可写的文件夹，把包内的 `vault-template/` 内容复制为 `StudyVault/`（或从 release 附带的模板库文件夹复制）。双击 `StudyBoard.exe` 指向该目录即可打开浏览器。
 2. 用 Obsidian 的「打开本地仓库」选中 `StudyVault`。先在网页首页打开资料，做完题再展开答案，点答案中的链接回到对应知识点；掌握度也可以直接在网页上点选。
 3. 课程结构自行搭建：`Templates/` 内有课程、章节、知识点、考试、计划等模板，复制到 `课程/` 目录按需填写。
 4. 把 `Templates/考试.md` 复制到课程目录，重命名为「期末考试.md」，填入老师公布的 `date`，例如 `2027-01-08T09:00`。按需填写 `scope: ["一维随机变量", "参数估计"]`，空列表统计全课。
 5. 保持程序窗口打开。停止时按 Ctrl+C。再次双击会读取同一份资料。更换程序版本时请保留原来的 StudyVault 并定期备份。
 
-**已有 Vault**　可把文件夹直接拖到程序图标上，或在命令行运行以下命令。使用 `-vault` 时在浏览器打开窗口中显示的网址，默认是 [本地工作区](http://127.0.0.1:7645)。`-init` 只允许创建新目录。
+**已有 Vault**　可把文件夹直接拖到程序图标上，或在命令行运行以下命令。使用 `-vault` 时在浏览器打开窗口中显示的网址，默认是 [本地工作区](http://127.0.0.1:7645)。
 
 ```powershell
 .\StudyBoard.exe -vault "D:\Notes\现有库"
-.\StudyBoard.exe -init -vault "D:\Notes\新复习库" -port 7646
+.\StudyBoard.exe -vault "D:\Notes\新复习库" -port 7646
 ```
 
 ## 使用工作区
@@ -50,11 +50,11 @@ types:
 
 | 启动参数 | 运行方式 |
 | --- | --- |
-| `-agent herdr` | 默认。需要 PATH 中可用的 hc 与至少一个已声明的后端命令行（默认 `pi`，角色模板的 `command:` 字段声明）。 |
+| `-agent herdr` | 默认。需要 PATH 中可用的 hc，以及 `~/.config/herdr-core/templates/`（Windows 为 `%APPDATA%\herdr-core\templates\`）里安装的角色模板；仓库 `hc-templates/` 提供参考副本。 |
 | `-agent off` | 关闭模型请求，保留资料、上传与掌握度编辑功能。 |
 | `-agent-write` | 额外开放「资料整理」「复习维护」，这两个角色以可写工具运行，可能修改文件。 |
 
-角色模板在 `assets/core/templates/` 中，构建时嵌入；`command:` 字段是后端注册表的键，不是任意命令行，执行参数始终由服务端构造。开启 `-agent-write` 时，角色下拉框才出现可写选项。回答与引用请自行核对；需要整理时请明确说明改动范围并先备份。
+角色就是 hc 模板（文件态，可自行增改）：`command:` 首词为 `pi` 的模板走专属 rpc 适配（流式、结构化中止），其余后端经 hc 原生 run/send 驱动。agent 进程全部由 hc 托管，StudyBoard 重启后自动重连。开启 `-agent-write` 时角色下拉框才出现可写角色。回答与引用请自行核对；需要整理时请明确说明改动范围并先备份。
 
 ## 手机访问
 

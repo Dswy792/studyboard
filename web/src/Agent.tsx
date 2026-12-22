@@ -37,13 +37,16 @@ function writeItems(text: string) {
   return out;
 }
 
+type ChatRole = { name: string; description: string; read_only: boolean };
+
 // Kept above the layout so detaching a tab or switching to the reader does not lose a turn.
 export function useChat() {
   const [editable, enable] = useState(false);
   const [role, select] = useState("study");
-  const [session, setSession] = useState(() => {
-    try { return localStorage.getItem("sb.session") || ""; } catch { return ""; }
-  });
+  const [roles, setRoles] = useState<ChatRole[]>([
+    { name: "study", description: "学习问答", read_only: true },
+    { name: "solver", description: "解题", read_only: true },
+  ]);
   const [turns, history] = useState<Turn[]>([]);
   const [scope, setScope] = useState("");
   const [draft, write] = useState("");
@@ -52,27 +55,29 @@ export function useChat() {
   const [error, fail] = useState("");
   const [problem, setProblem] = useState("");
   useEffect(() => {
-    try { localStorage.setItem("sb.turns", JSON.stringify(turns)); } catch {}
-  }, [turns]);
-  useEffect(() => {
-    try { localStorage.setItem("sb.session", session); } catch {}
-  }, [session]);
-  useEffect(() => {
-    fetch("/api/agent")
+    fetch("/api/agents")
       .then((r) => r.json())
       .then((d) => {
         setProblem(d.problem);
         enable(!!d.write);
+        if (d.roles?.length) {
+          setRoles(d.roles);
+          if (!d.roles.some((x: ChatRole) => x.name === role)) select(d.roles[0].name);
+        }
       })
       .catch(() => setProblem("无法连接工作区。"));
   }, []);
   function reset() {
     if (busy) return;
-    setSession("");
     history([]);
     write("");
     attach([]);
     fail("");
+    fetch("/api/agents/new", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role, dir: scope || "." }),
+    }).catch(() => {});
   }
   async function addFiles(files: FileList | null, refresh: () => void) {
     if (!files?.length || busy) return;
@@ -105,15 +110,14 @@ export function useChat() {
     attach([]);
     fail("");
     try {
-      const r = await fetch("/api/agent", {
+      const r = await fetch("/api/agents/message", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session, message: question, files: refs, role, scope }),
+        body: JSON.stringify({ role, dir: scope || ".", message: question, files: refs }),
       });
       if (!r.ok) throw Error(await r.text());
       const data = await r.json();
       history([...turns, { ...turn, reply: data.text }]);
-      setSession(data.session);
       if (role === "ingest" || role === "curator") refresh();
     } catch (e) {
       history(turns);
@@ -124,11 +128,21 @@ export function useChat() {
       status("");
     }
   }
+  async function stop() {
+    if (!busy) return;
+    try {
+      await fetch("/api/agents/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ role, dir: scope || "." }),
+      });
+    } catch {}
+  }
   return {
     role,
+    roles,
     editable,
     select,
-    session,
     turns,
     draft,
     write,
@@ -142,6 +156,7 @@ export function useChat() {
     reset,
     addFiles,
     send,
+    stop,
   };
 }
 const refName = (f: string) =>
@@ -219,7 +234,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
   useEffect(() => {
     setSaved([]);
     setSaveErr("");
-  }, [c.session]);
+  }, [c.scope, c.role]);
   const planTarget =
     c.scope && files.includes(c.scope + "/复习计划.md")
       ? c.scope + "/复习计划.md"
@@ -323,7 +338,7 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
       <div className="rolebar">
         <select
           aria-label="课程范围"
-          disabled={controlsDisabled || !!c.session}
+          disabled={controlsDisabled}
           value={c.scope}
           onChange={(e) => c.setScope(e.target.value)}
         >
@@ -334,25 +349,26 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
             </option>
           ))}
         </select>
-        {c.editable ? (
-          <select
-            aria-label="选择角色"
-            disabled={controlsDisabled || !!c.session}
-            value={c.role}
-            onChange={(e) => c.select(e.target.value)}
-          >
-            <option value="study">学习问答</option>
-            <option value="ingest">资料整理 · 可写</option>
-            <option value="curator">复习维护 · 可写</option>
-          </select>
-        ) : (
-          <strong>学习问答</strong>
-        )}
+        <select
+          aria-label="选择角色"
+          disabled={controlsDisabled}
+          value={c.role}
+          onChange={(e) => c.select(e.target.value)}
+        >
+          {c.roles
+            .filter((r) => c.editable || r.read_only)
+            .map((r) => (
+              <option key={r.name} value={r.name}>
+                {r.description || r.name}
+                {!r.read_only ? " · 可写" : ""}
+              </option>
+            ))}
+        </select>
         <i />
-        {c.session && (
+        {c.turns.length > 0 && (
           <span
             className="live"
-            title="会话绑定当前课程目录，后续提问经 --continue 续接"
+            title="会话由 hc 终端托管，StudyBoard 重启后自动重连"
           >
             已延续
           </span>
@@ -495,6 +511,15 @@ export function Agent({ chat: c, files, overview, refresh, open }: Props) {
             <AtSign />
           </button>
           <i />
+          {c.busy && (
+            <button
+              className="action"
+              title="停止"
+              onClick={() => c.stop()}
+            >
+              <X />
+            </button>
+          )}
           <button
             className="action"
             title="发送"

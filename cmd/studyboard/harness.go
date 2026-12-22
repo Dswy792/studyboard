@@ -1,353 +1,457 @@
 package main
 
-// harness.go —— 传输层抽象（批次 1 核心）。
+// harness.go — agent transport adapters.
 //
-// 设计目标：StudyBoard 的 agent 层不直接依赖任何模型 CLI。每种 agent harness
-// （pi、codex、未来的其他框架）各自实现 Harness 接口，把自己 CLI 的进程形态、
-// 参数构造与输出协议归一化为统一的事件流。web 端与上层只面对 Harness。
-//
-// 两条已定原则：
-//   1. 会话持久性不依赖进程：会话真源在 pi 的 session 文件里，按 cwd 续接
-//      （--continue 与 session-id 绑定同构）。进程死亡/服务重启 → 重新
-//      Start 即恢复全部上下文。
-//   2. cwd 即作用域：课程目录 = 课程 agent 的边界；Vault 根 = 全局 agent。
-//
-// 注册与路由：harness 注册表（本文件底部）按名字给出适配器；未注册的
-// harness 名统一走 HC 托底（有专门走专门，无专门走 hc）。
+// Roles live in the hc template registry (file-state). Backends with a
+// dedicated adapter (pi rpc) run hc-hosted and speak their protocol over the
+// attached raw stream; everything else goes through hc-native run/send/wait/
+// read/interrupt. Both paths implement Harness.
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
 
-// AgentEvent 是归一化后的事件。各适配器负责把自家 CLI 的原始输出映射到这里，
-// web 端（SSE）与上层只认这一种事件。
+// AgentEvent is a normalized event; delta/thinking may drop under backpressure.
 type AgentEvent struct {
-	Type   string `json:"type"`             // delta | thinking | tool | message | done | error
-	Text   string `json:"text,omitempty"`   // delta 的增量文本 / message 的完整文本
-	Tool   string `json:"tool,omitempty"`   // tool 事件：工具名
-	Detail string `json:"detail,omitempty"` // tool 事件：目标描述（如 读 第18讲 p23）
-	Done   bool   `json:"done,omitempty"`   // done 事件：是否被中止
+	Type   string `json:"type,omitempty"` // delta | thinking | tool | message | done | error
+	Text   string `json:"text,omitempty"`
+	Tool   string `json:"tool,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Done   bool   `json:"done,omitempty"`
 }
 
-// Scope 描述一个 agent 的作用域：工作目录即会话键（-c 同构），Tools 是
-// 工具档位（full / read / none），Provider/Model 为空时用 pi 默认值。
+// Scope is one agent instance: dir is the session key, Name the hc terminal name.
 type Scope struct {
 	Dir      string
-	Tools    string // full | read | none
-	Provider string
-	Model    string
+	Name     string
+	Template string
+	// RPCFlags are pi args from the template command (agentsmgr fills this).
+	RPCFlags []string
 }
 
-// Harness 是一个可持久对话的 agent 适配器。实现约定：
-//   - 只用 argv 数组构造子进程，不经 shell，不生成落盘脚本（跨平台不变式）；
-//   - Start 幂等恢复：重复调用等价于续接同一会话；
-//   - Send 不等待模型完成——完成与否通过 Events 通知（done 事件）；
-//   - 适配器不得要求调用方管理任何进程外状态。
+// Harness is a persistent-conversation adapter.
 type Harness interface {
 	Start(scope Scope) error
 	Send(userMsg string) error
 	Events() <-chan AgentEvent
 	Abort() error
+	NewSession() error
 	Close() error
 }
 
-// ---------- pi 专属适配器（--mode rpc） ----------
+// ---------- dedicated adapter: pi rpc over an hc terminal ----------
 
-// PiHarness 通过 pi --mode rpc 驱动 pi（长驻子进程，JSONL over stdio）。
-// 会话按 cwd 落在 pi 的 session 目录里：--continue 让每轮都续接本课程目录
-// 下的最近会话。事件归一化：text_delta → delta；message_end(assistant) →
-// message；agent_settled → done。
+// PiHarness runs pi --mode rpc under hc and speaks rpc over the attach stream.
 type PiHarness struct {
-	scope    Scope
-	provider string
-	model    string
-	bin      string // pi 可执行文件（测试可替换为假脚本）
-
+	scope  Scope
+	bin    string
+	api    *hcClient
 	mu     sync.Mutex
-	stdin  io.WriteCloser
-	cmd    *exec.Cmd
+	stream *hcStream
 	events chan AgentEvent
 	seq    int
 }
 
-func NewPiHarness(provider, model string) *PiHarness {
-	return &PiHarness{provider: provider, model: model, bin: "pi"}
+func NewPiHarness(api *hcClient) (*PiHarness, error) {
+	bin, err := exec.LookPath("pi")
+	if err != nil {
+		return nil, errors.New("未找到 pi 命令行，请检查安装及 PATH")
+	}
+	return &PiHarness{bin: bin, api: api, events: make(chan AgentEvent, 256)}, nil
 }
 
+// Start is idempotent: reattaches a live same-name terminal, else spawns one.
 func (h *PiHarness) Start(scope Scope) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	h.scope = scope
-	args := []string{"--mode", "rpc", "--continue"}
-	if h.provider != "" {
-		args = append(args, "--provider", h.provider)
+	if h.stream != nil {
+		if closed, _ := h.stream.closedReason(); !closed {
+			return nil
+		}
 	}
-	if h.model != "" {
-		args = append(args, "--model", h.model)
-	}
-	switch h.scope.Tools {
-	case "read":
-		args = append(args, "-t", "read")
-	case "none":
-		args = append(args, "-nt")
-	}
-	h.cmd = exec.Command(h.bin, args...)
-	h.cmd.Dir = h.scope.Dir
-	stdin, err := h.cmd.StdinPipe()
+	args := append([]string{h.bin, "--mode", "rpc"}, scope.RPCFlags...)
+	var addr string
+	terminals, err := h.api.List()
 	if err != nil {
 		return err
 	}
-	stdout, err := h.cmd.StdoutPipe()
+	for _, t := range terminals {
+		if t.Name == scope.Name && t.State == "live" {
+			addr = t.Address
+			break
+		}
+	}
+	if addr == "" {
+		if addr, err = h.api.Run(args, scope.Dir, scope.Name); err != nil {
+			return err
+		}
+		time.Sleep(300 * time.Millisecond) // brief warmup before first paint
+	}
+	stream, err := h.api.Attach(addr, 400, 60)
 	if err != nil {
 		return err
 	}
-	h.stdin = stdin
-	h.events = make(chan AgentEvent, 256)
-	if err := h.cmd.Start(); err != nil {
-		return err
-	}
-	exited := make(chan struct{})
-	go func() {
-		h.cmd.Wait()
-		close(exited)
-	}()
-	go h.readEvents(stdout, exited)
+	h.stream = stream
+	go h.readLoop(stream)
 	return nil
 }
 
-// Send 投递一条用户消息。返回只代表投递成功（pi 已接受/排队），
-// 模型完成经 Events 的 done 事件通知。
+// Send writes one JSONL prompt to pi stdin (protocol-level, not hc send).
 func (h *PiHarness) Send(userMsg string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.stream == nil {
+		return errors.New("agent 未启动")
+	}
 	h.seq++
-	rec, err := json.Marshal(map[string]any{
+	rec, _ := json.Marshal(map[string]any{
 		"id":      fmt.Sprintf("m%d", h.seq),
 		"type":    "prompt",
 		"message": userMsg,
 	})
-	if err != nil {
-		return err
-	}
-	if h.stdin == nil {
-		return errors.New("agent 未启动")
-	}
-	_, err = h.stdin.Write(append(rec, '\n'))
-	return err
+	return h.stream.write(h.api, append(rec, '\n'))
 }
 
-func (h *PiHarness) Events() <-chan AgentEvent {
-	return h.events
-}
+func (h *PiHarness) Events() <-chan AgentEvent { return h.events }
 
 func (h *PiHarness) Abort() error {
-	return h.writeCmd(map[string]any{"type": "abort"})
-}
-
-// NewSession 开一个全新对话（放弃本目录下的延续线）。
-func (h *PiHarness) NewSession() error {
-	return h.writeCmd(map[string]any{"type": "new_session"})
-}
-
-func (h *PiHarness) writeCmd(rec map[string]any) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.stdin == nil {
-		return errors.New("agent 未启动")
+	if h.stream == nil {
+		return nil
 	}
-	b, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
-	_, err = h.stdin.Write(append(b, '\n'))
-	return err
+	return h.stream.write(h.api, []byte(`{"type":"abort"}`+"\n"))
 }
 
+func (h *PiHarness) NewSession() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stream == nil {
+		return nil
+	}
+	return h.stream.write(h.api, []byte(`{"type":"new_session"}`+"\n"))
+}
+
+// Close detaches only; the terminal stays hc-managed for later reattach.
 func (h *PiHarness) Close() error {
 	h.mu.Lock()
-	h.stdin.Close()
+	stream := h.stream
+	h.stream = nil
 	h.mu.Unlock()
-	done := make(chan struct{})
-	go func() {
-		h.cmd.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		h.cmd.Process.Kill()
+	if stream != nil {
+		return h.api.writeFrame(stream.channel, frameCLOSE, nil)
 	}
 	return nil
 }
 
-// readEvents 把 pi 的 JSONL 输出归一化后推入事件通道。
-func (h *PiHarness) readEvents(stdout io.Reader, exited chan struct{}) {
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 8<<20)
-	for scanner.Scan() {
-		var evt struct {
-			Type    string `json:"type"`
-			Command string `json:"command"`
-			Success bool   `json:"success"`
-			Error   string `json:"error"`
-			Aborted bool   `json:"aborted"`
-			Message *struct {
-				Role    string `json:"role"`
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"message"`
-			AssistantMessageEvent *struct {
-				Type  string `json:"type"`
-				Delta string `json:"delta"`
-			} `json:"assistantMessageEvent"`
+// readLoop splits the pty stream into JSONL lines and normalizes events.
+func (h *PiHarness) readLoop(stream *hcStream) {
+	var pending []byte
+	push := func(e AgentEvent) {
+		for {
+			select {
+			case h.events <- e:
+				return
+			case <-time.After(5 * time.Second):
+				if e.Type == "delta" || e.Type == "thinking" {
+					return
+				}
+			}
 		}
-		if err := json.Unmarshal(scanner.Bytes(), &evt); err != nil {
+	}
+	for {
+		data := stream.read(h.api, time.Second)
+		if data == nil {
+			if closed, _ := stream.closedReason(); closed {
+				push(AgentEvent{Type: "done", Done: true})
+				return
+			}
 			continue
 		}
-		push := func(e AgentEvent) {
-			// delta/thinking 可丢（背压保护）；message/done 必须送达
-			for {
-				select {
-				case h.events <- e:
-					return
-				case <-time.After(5 * time.Second):
-					if e.Type != "delta" && e.Type != "thinking" {
-						continue
-					}
-					return
-				}
+		pending = append(pending, data...)
+		for {
+			i := indexByte(pending, '\n')
+			if i < 0 {
+				break
 			}
-		}
-		switch evt.Type {
-		case "message_update":
-			if evt.AssistantMessageEvent != nil {
-				switch evt.AssistantMessageEvent.Type {
-				case "text_delta":
-					push(AgentEvent{Type: "delta", Text: evt.AssistantMessageEvent.Delta})
-				case "thinking_delta":
-					push(AgentEvent{Type: "thinking", Text: evt.AssistantMessageEvent.Delta})
-				}
-			}
-		case "message_end":
-			if evt.Message != nil && evt.Message.Role == "assistant" {
-				var b strings.Builder
-				for _, part := range evt.Message.Content {
-					if part.Type == "text" {
-						b.WriteString(part.Text)
-					}
-				}
-				if s := strings.TrimSpace(b.String()); s != "" {
-					push(AgentEvent{Type: "message", Text: s})
-				}
-			}
-		case "agent_settled":
-			push(AgentEvent{Type: "done", Done: evt.Aborted})
-		case "response":
-			if !evt.Success {
-				push(AgentEvent{Type: "error", Text: evt.Error})
+			line := strings.TrimSuffix(string(pending[:i]), "\r")
+			pending = pending[i+1:]
+			if e, ok := parseRPCEvent([]byte(line)); ok {
+				push(e)
 			}
 		}
 	}
 }
 
-// ---------- hc 托底适配器 ----------
-
-// HCHarness 用 hc 托底驱动没有专属传输的后端（如 codex）：每轮经
-// hc exec 一次性执行并解析 JSONL，会话以 resume 线延续。无流式增量，
-// 完成即整段 message 事件；中止以杀进程实现。
-type HCHarness struct {
-	scope     Scope
-	backend   string // codex / 未来注册的后端
-	sessionID string
-	mu        sync.Mutex
-	cmd       *exec.Cmd
-	events    chan AgentEvent
+func indexByte(b []byte, c byte) int {
+	for i, x := range b {
+		if x == c {
+			return i
+		}
+	}
+	return -1
 }
 
-func NewHCHarness(backend string) *HCHarness {
-	return &HCHarness{backend: backend, events: make(chan AgentEvent, 16)}
+// parseRPCEvent normalizes one pi JSONL line; non-event lines return false.
+func parseRPCEvent(line []byte) (AgentEvent, bool) {
+	line = []byte(strings.TrimSpace(string(line)))
+	if len(line) == 0 || line[0] != '{' {
+		return AgentEvent{}, false
+	}
+	var evt struct {
+		Type    string `json:"type"`
+		Success bool   `json:"success"`
+		Error   string `json:"error"`
+		Aborted bool   `json:"aborted"`
+		Message *struct {
+			Role    string `json:"role"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"message"`
+		AssistantMessageEvent *struct {
+			Type  string `json:"type"`
+			Delta string `json:"delta"`
+		} `json:"assistantMessageEvent"`
+	}
+	if err := json.Unmarshal(line, &evt); err != nil {
+		return AgentEvent{}, false
+	}
+	switch evt.Type {
+	case "prompt": // echo of our own input
+		return AgentEvent{}, false
+	case "message_update":
+		if evt.AssistantMessageEvent == nil {
+			return AgentEvent{}, false
+		}
+		switch evt.AssistantMessageEvent.Type {
+		case "text_delta":
+			return AgentEvent{Type: "delta", Text: evt.AssistantMessageEvent.Delta}, true
+		case "thinking_delta":
+			return AgentEvent{Type: "thinking", Text: evt.AssistantMessageEvent.Delta}, true
+		}
+		return AgentEvent{}, false
+	case "message_end":
+		if evt.Message != nil && evt.Message.Role == "assistant" {
+			var b strings.Builder
+			for _, part := range evt.Message.Content {
+				if part.Type == "text" {
+					b.WriteString(part.Text)
+				}
+			}
+			if s := strings.TrimSpace(b.String()); s != "" {
+				return AgentEvent{Type: "message", Text: s}, true
+			}
+		}
+		return AgentEvent{}, false
+	case "agent_settled":
+		return AgentEvent{Type: "done", Done: evt.Aborted}, true
+	case "response":
+		if !evt.Success {
+			return AgentEvent{Type: "error", Text: evt.Error}, true
+		}
+		return AgentEvent{}, false
+	}
+	return AgentEvent{}, false
 }
 
-func (h *HCHarness) Start(scope Scope) error {
+// ---------- fallback: hc-native run / send / wait / read / interrupt ----------
+
+// HcNativeHarness drives non-adapted backends via hc-native commands; best-effort reply extraction from screen text.
+type HcNativeHarness struct {
+	scope  Scope
+	mu     sync.Mutex
+	addr   string
+	sent   string // last sent text, for screen-text reply extraction
+	events chan AgentEvent
+}
+
+func NewHcNativeHarness() *HcNativeHarness {
+	return &HcNativeHarness{events: make(chan AgentEvent, 16)}
+}
+
+func (h *HcNativeHarness) Start(scope Scope) error {
+	h.mu.Lock()
 	h.scope = scope
+	h.mu.Unlock()
 	return nil
 }
 
-func (h *HCHarness) Events() <-chan AgentEvent {
-	return h.events
+func (h *HcNativeHarness) hcName() string { return h.scope.Name }
+
+// Send launches the template via hc run on first turn, then hc send.
+func (h *HcNativeHarness) Send(userMsg string) error {
+	h.mu.Lock()
+	addr := h.addr
+	h.mu.Unlock()
+	if addr == "" {
+		cmd := exec.Command("hc", "run", "--bg", "--json", "--name", h.hcName(), "--cwd", h.scope.Dir, h.scope.Template, userMsg)
+		out, err := cmd.Output()
+		if err != nil {
+			return fmt.Errorf("hc 启动失败：%w", err)
+		}
+		var run struct {
+			Address string `json:"address"`
+		}
+		if err := json.Unmarshal(out, &run); err != nil || run.Address == "" {
+			return errors.New("hc 未返回终端地址")
+		}
+		h.mu.Lock()
+		h.addr = run.Address
+		h.mu.Unlock()
+	} else {
+		cmd := exec.Command("hc", "send", addr, userMsg)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("hc send 失败：%s", strings.TrimSpace(string(out)))
+		}
+	}
+	// poll the OSC status machine until the turn ends, then extract
+	go h.collect()
+	return nil
 }
 
-func (h *HCHarness) Send(userMsg string) error {
-	h.mu.Lock()
-	args := []string{"exec", "--stdin", "--timeout", "285", "--cwd", h.scope.Dir, "--", h.backend, "exec", "--json", "--skip-git-repo-check"}
-	if h.sessionID != "" {
-		args = append(args, "resume", h.sessionID)
+// collect waits for turn completion, then extracts the reply from screen text.
+func (h *HcNativeHarness) collect() {
+	deadline := time.Now().Add(10 * time.Minute)
+	for time.Now().Before(deadline) {
+		time.Sleep(4 * time.Second)
+		status, state := h.snapshot()
+		if state == "finished" {
+			break
+		}
+		switch status {
+		case "working":
+			continue
+		case "blocked", "error":
+			h.push(AgentEvent{Type: "error", Text: "后端需要人工处理（" + status + "），可在 hc 终端查看。"})
+			return
+		case "", "idle", "done":
+			text := h.readReply()
+			if strings.TrimSpace(text) != "" {
+				h.push(AgentEvent{Type: "message", Text: text})
+			}
+			h.push(AgentEvent{Type: "done"})
+			return
+		}
 	}
-	args = append(args, "-")
-	h.mu.Unlock()
-	cmd := exec.Command("hc", args...)
-	h.mu.Lock()
-	h.cmd = cmd
-	h.mu.Unlock()
-	cmd.Dir = h.scope.Dir
-	cmd.Stdin = strings.NewReader(userMsg)
-	out, err := cmd.Output()
+	h.push(AgentEvent{Type: "error", Text: "hc 后端回复超时（10 分钟）"})
+}
+
+func (h *HcNativeHarness) snapshot() (status, state string) {
+	out, err := exec.Command("hc", "get", "--json", h.hcName()).Output()
 	if err != nil {
-		h.push(AgentEvent{Type: "error", Text: "hc 托底执行失败：" + err.Error()})
-		return nil
+		return "", ""
 	}
-	id, text, perr := readReply(out)
-	if perr != nil {
-		h.push(AgentEvent{Type: "error", Text: "托底后端回复解析失败"})
-		return nil
+	var t struct {
+		State  string `json:"state"`
+		Status *struct {
+			State string `json:"state"`
+		} `json:"status"`
 	}
-	if h.sessionID == "" {
-		h.sessionID = id
+	if json.Unmarshal(out, &t) != nil {
+		return "", ""
 	}
-	h.push(AgentEvent{Type: "message", Text: text})
-	h.push(AgentEvent{Type: "done"})
+	st := ""
+	if t.Status != nil {
+		st = t.Status.State
+	}
+	return st, t.State
+}
+
+var ansiRe = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\)")
+
+// readReply extracts the last reply after the final question marker.
+func (h *HcNativeHarness) readReply() string {
+	out, err := exec.Command("hc", "read", "--lines", "400", h.hcName()).Output()
+	if err != nil {
+		return ""
+	}
+	return extractReply(ansiRe.ReplaceAllString(string(out), ""))
+}
+
+// extractReply picks the text after the final question marker, minus TUI footer decor.
+func extractReply(text string) string {
+	const marker = "用户提问："
+	i := strings.LastIndex(text, marker)
+	if i < 0 {
+		return strings.TrimSpace(text)
+	}
+	var reply []string
+	rest := text[i+len(marker):]
+	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+		rest = rest[nl+1:] // skip the remainder of the marker line
+	} else {
+		rest = ""
+	}
+	for _, l := range strings.Split(rest, "\n") {
+		t := strings.TrimSpace(l)
+		if t == "" || strings.HasPrefix(t, "─") || strings.HasPrefix(t, "↑") || strings.HasPrefix(t, "↓") || strings.HasPrefix(t, "$") || strings.HasPrefix(t, "(") {
+			if len(reply) > 0 {
+				break
+			}
+			continue
+		}
+		reply = append(reply, l)
+	}
+	return strings.TrimSpace(strings.Join(reply, "\n"))
+}
+
+func (h *HcNativeHarness) Events() <-chan AgentEvent { return h.events }
+
+func (h *HcNativeHarness) Abort() error {
+	cmd := exec.Command("hc", "interrupt", h.hcName())
+	cmd.Run()
 	return nil
 }
 
-func (h *HCHarness) push(e AgentEvent) {
+// NewSession kills the terminal; next Send runs a fresh one.
+func (h *HcNativeHarness) NewSession() error {
+	h.mu.Lock()
+	addr := h.addr
+	h.addr = ""
+	h.mu.Unlock()
+	if addr != "" {
+		exec.Command("hc", "kill", addr).Run()
+	}
+	return nil
+}
+
+func (h *HcNativeHarness) Close() error { return nil }
+
+// push delivers an event with backpressure.
+func (h *HcNativeHarness) push(e AgentEvent) {
 	select {
 	case h.events <- e:
 	case <-time.After(5 * time.Second):
 	}
 }
 
-func (h *HCHarness) Abort() error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.cmd != nil && h.cmd.Process != nil {
-		return h.cmd.Process.Kill()
+// ---------- 工具 ----------
+
+// loadTemplateBody reads a hc template body from the config directory.
+func loadTemplateBody(name string) string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return ""
 	}
-	return nil
-}
-
-func (h *HCHarness) Close() error { return nil }
-
-// ---------- 注册与路由 ----------
-
-// harness 注册表：有专门适配器的走专门实现，未注册的名字统一走 hc 托底。
-// 新增 harness（如 claude）= 实现一个适配器 + 在这里登记一行。
-var harnessRegistry = map[string]func() Harness{
-	"pi": func() Harness { return NewPiHarness("", "") },
-}
-
-// NewHarness 按 harness 名构造适配器；未注册的名字走 hc 托底，
-// backend 指定托底时要驱动的后端命令。
-func NewHarness(harness, backend string) Harness {
-	if f, ok := harnessRegistry[harness]; ok {
-		return f()
+	data, err := os.ReadFile(base + "/herdr-core/templates/" + name + ".md")
+	if err != nil {
+		return ""
 	}
-	return NewHCHarness(backend)
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if head, body, ok := strings.Cut(text, "\n---\n"); ok {
+		_ = head
+		return strings.TrimSpace(body)
+	}
+	return ""
 }
