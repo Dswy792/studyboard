@@ -91,12 +91,12 @@ func main() {
 		log.Fatal(err)
 	}
 	id := fmt.Sprintf("%x", sha256.Sum256([]byte(abs)))[:16]
+	cache := &scanCache{}
 	a := &app{root: root, dir: abs, id: id, cfg: config{mode: *mode, agentWrite: *agentWrite, autoOpen: *autoOpen}}
 	mux := http.NewServeMux()
-	registerFiles(mux, a)
+	registerFiles(mux, a, cache)
 	registerUpload(mux, a)
 	registerNotes(mux, a)
-	registerTasks(mux, a)
 	agentMgr := NewAgentManager(abs)
 	agentMgr.AutoRegister()
 	mux.HandleFunc("GET /api/agents", agentMgr.handleList)

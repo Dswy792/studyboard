@@ -1,27 +1,76 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"net/http"
+	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
+// scanCache 缓存最近一次扫描结果，以文件树指纹判断是否需要重扫。
+// 指纹 = WalkDir 只做 stat（不读文件），远快于含 YAML/goldmark 解析的全量扫描。
+type scanCache struct {
+	mu    sync.Mutex
+	fp    string
+	files []string
+	ov    overview
+	valid bool
+}
+
+func (c *scanCache) get(root *os.Root, now time.Time) ([]string, overview, error) {
+	fp := fingerprint(root)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.valid && fp == c.fp {
+		return c.files, c.ov, nil
+	}
+	files, ov, err := scan(root, now)
+	if err != nil {
+		return nil, ov, err
+	}
+	c.files, c.ov, c.fp, c.valid = files, ov, fp, true
+	return files, ov, nil
+}
+
+func fingerprint(root *os.Root) string {
+	h := sha256.New()
+	filepath.WalkDir(root.Name(), func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, e := d.Info(); e == nil {
+			fmt.Fprintf(h, "%s|%d|%d;", path, info.Size(), info.ModTime().UnixNano())
+		}
+		return nil
+	})
+	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
 // files.go owns the read side of the Vault: the file index, the overview
 // scan and raw content serving.
-func registerFiles(mux *http.ServeMux, a *app) {
+func registerFiles(mux *http.ServeMux, a *app, cache *scanCache) {
 	index := func(w http.ResponseWriter, r *http.Request) {
-		files, summary, err := scan(a.root, time.Now())
+		files, summary, err := cache.get(a.root, time.Now())
 		if err != nil {
 			http.Error(w, "无法读取文件目录", 500)
+			return
+		}
+		etag := fmt.Sprintf("%x", sha256.Sum256([]byte(files[0]+fmt.Sprint(len(summary.Events)))))
+		w.Header().Set("ETag", etag[:16])
+		if match := r.Header.Get("If-None-Match"); match == etag[:16] {
+			w.WriteHeader(304)
 			return
 		}
 		if r.URL.Path == "/api/overview" {
 			respond(w, summary)
 			return
 		}
+		w.Header().Set("ETag", etag[:16])
 		respond(w, map[string]any{"id": a.id, "files": files, "overview": summary})
 	}
 	mux.HandleFunc("GET /api/files", index)
