@@ -213,9 +213,17 @@ func (h *PiHarness) readEvents(stdout io.Reader, exited chan struct{}) {
 			continue
 		}
 		push := func(e AgentEvent) {
-			select {
-			case h.events <- e:
-			case <-time.After(5 * time.Second):
+			// delta/thinking 可丢（背压保护）；message/done 必须送达
+			for {
+				select {
+				case h.events <- e:
+					return
+				case <-time.After(5 * time.Second):
+					if e.Type != "delta" && e.Type != "thinking" {
+						continue
+					}
+					return
+				}
 			}
 		}
 		switch evt.Type {
@@ -286,6 +294,9 @@ func (h *HCHarness) Send(userMsg string) error {
 	args = append(args, "-")
 	h.mu.Unlock()
 	cmd := exec.Command("hc", args...)
+	h.mu.Lock()
+	h.cmd = cmd
+	h.mu.Unlock()
 	cmd.Dir = h.scope.Dir
 	cmd.Stdin = strings.NewReader(userMsg)
 	out, err := cmd.Output()
@@ -314,6 +325,8 @@ func (h *HCHarness) push(e AgentEvent) {
 }
 
 func (h *HCHarness) Abort() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.cmd != nil && h.cmd.Process != nil {
 		return h.cmd.Process.Kill()
 	}

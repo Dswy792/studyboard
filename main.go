@@ -98,7 +98,7 @@ func main() {
 	registerUpload(mux, a)
 	registerNotes(mux, a)
 	agentMgr := NewAgentManager(abs)
-	agentMgr.AutoRegister()
+	agentMgr.AutoRegister(a.cfg.agentWrite)
 	mux.HandleFunc("GET /api/agents", agentMgr.handleList)
 	mux.HandleFunc("POST /api/agents", agentMgr.handleCreate)
 	mux.HandleFunc("POST /api/agents/{name}/messages", agentMgr.handleMessage)

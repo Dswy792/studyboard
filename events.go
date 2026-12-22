@@ -13,6 +13,8 @@ import (
 	"github.com/yuin/goldmark/text"
 )
 
+var taskGoldmark = goldmark.New(goldmark.WithExtensions(extension.TaskList))
+
 var (
 	marker = regexp.MustCompile(`(📅|⏳|✅)\s*([0-9]{4}-[0-9]{2}-[0-9]{2})`)
 	clock  = regexp.MustCompile(`^([01]?\d|2[0-3]):[0-5]\d(?:\s*[-–~至]\s*(?:[01]?\d|2[0-3]):[0-5]\d)?`)
@@ -72,7 +74,7 @@ func (o *overview) collect(n *note, p properties, r rule, body []byte, now time.
 	if !r.Tasks && !strings.Contains(string(body), "#todo") {
 		return
 	}
-	parser := goldmark.New(goldmark.WithExtensions(extension.TaskList)).Parser()
+	parser := taskGoldmark.Parser()
 	doc := parser.Parse(text.NewReader(body))
 	ast.Walk(doc, func(node ast.Node, entering bool) (ast.WalkStatus, error) {
 		box, ok := node.(*task.TaskCheckBox)

@@ -218,8 +218,13 @@ function DirNode({
 function Explorer() {
   const { files, open: openFile, overview } = useContext(Vault);
   const [query, set] = useState("");
-  const results = query
-    ? files.filter((p) => p.toLowerCase().includes(query.toLowerCase()))
+  const [deferredQuery, setDeferredQuery] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDeferredQuery(query), 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const results = deferredQuery
+    ? files.filter((p) => p.toLowerCase().includes(deferredQuery.toLowerCase()))
     : files;
   const content: string[] = [];
   const work: string[] = [];
@@ -230,7 +235,7 @@ function Explorer() {
     else if (WORK_DIRS.has(p.slice(0, slash))) work.push(p);
     else content.push(p);
   }
-  const search = !!query;
+  const search = !!deferredQuery;
   return (
     <div className="explorer">
       <div className="row">

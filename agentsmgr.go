@@ -50,7 +50,7 @@ func NewAgentManager(vault string) *AgentManager {
 
 // AutoRegister 启动时调用：扫 课程/* 的 _course.md，为每门课补一个 agent，
 // 加上 Vault 全局 agent；结果合并进持久注册表。
-func (m *AgentManager) AutoRegister() {
+func (m *AgentManager) AutoRegister(writeEnabled bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.load()
@@ -64,7 +64,11 @@ func (m *AgentManager) AutoRegister() {
 			known[strings.ToLower(cfg.Dir)] = true
 		}
 	}
-	add(AgentConfig{Name: "Vault", Dir: ".", Tools: "full"})
+	vaultTools := "read"
+	if writeEnabled {
+		vaultTools = "full"
+	}
+	add(AgentConfig{Name: "Vault", Dir: ".", Tools: vaultTools})
 	courseRoot := filepath.Join(m.vault, "课程")
 	entries, err := os.ReadDir(courseRoot)
 	if err != nil {
@@ -83,7 +87,11 @@ func (m *AgentManager) AutoRegister() {
 		if display == "" {
 			display = e.Name()
 		}
-		add(AgentConfig{Name: name, Dir: rel, Tools: "full"})
+		tools := "read"
+		if writeEnabled {
+			tools = "full"
+		}
+		add(AgentConfig{Name: name, Dir: rel, Tools: tools})
 		_ = display
 	}
 	sort.Slice(m.configs, func(i, j int) bool {
@@ -142,7 +150,11 @@ func (m *AgentManager) instance(name string) *agentInstance {
 	if in == nil {
 		for _, c := range m.configs {
 			if c.Name == name {
-				in = &agentInstance{cfg: c, vault: m.vault}
+				h := NewHarness("pi", "")
+				if h == nil {
+					h = NewHCHarness(c.Name)
+				}
+				in = &agentInstance{cfg: c, vault: m.vault, h: h}
 				m.inst[name] = in
 				break
 			}

@@ -95,9 +95,10 @@ type taskItem struct {
 // files keep their endings.
 func checkTask(a *app) http.HandlerFunc {
 	type req struct {
-		Path string `json:"path"`
-		At   int    `json:"at"`
-		Done bool   `json:"done"`
+		Path  string `json:"path"`
+		At    int    `json:"at"`
+		Done  bool   `json:"done"`
+		Mtime int64  `json:"mtime"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		in, ok := decodeBody[req](w, r, 16<<10)
@@ -112,6 +113,10 @@ func checkTask(a *app) http.HandlerFunc {
 		info, err := a.root.Stat(slash)
 		if err != nil || !info.Mode().IsRegular() {
 			http.Error(w, "笔记不存在或已移动", 404)
+			return
+		}
+		if in.Mtime != 0 && info.ModTime().UnixNano() != in.Mtime {
+			http.Error(w, "任务列表已被修改，请刷新后重试。", 409)
 			return
 		}
 		data, err := readRaw(a.root, slash, 4<<20)
@@ -137,7 +142,7 @@ func checkTask(a *app) http.HandlerFunc {
 		if in.Done {
 			flipped = strings.Replace(lines[lineNo], "[ ]", "[x]", 1)
 		} else {
-			flipped = strings.Replace(lines[lineNo], "[x]", "[ ]", 1)
+			flipped = strings.Replace(lines[lineNo], "[X]", "[ ]", 1)
 		}
 		if flipped == lines[lineNo] {
 			http.Error(w, "未找到任务行，请刷新后重试。", 409)

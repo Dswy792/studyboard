@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
 import {
   ArrowUp,
   AtSign,
@@ -41,7 +41,9 @@ function writeItems(text: string) {
 export function useChat() {
   const [editable, enable] = useState(false);
   const [role, select] = useState("study");
-  const [session, setSession] = useState("");
+  const [session, setSession] = useState(() => {
+    try { return localStorage.getItem("sb.session") || ""; } catch { return ""; }
+  });
   const [turns, history] = useState<Turn[]>([]);
   const [scope, setScope] = useState("");
   const [draft, write] = useState("");
@@ -49,6 +51,12 @@ export function useChat() {
   const [busy, status] = useState("");
   const [error, fail] = useState("");
   const [problem, setProblem] = useState("");
+  useEffect(() => {
+    try { localStorage.setItem("sb.turns", JSON.stringify(turns)); } catch {}
+  }, [turns]);
+  useEffect(() => {
+    try { localStorage.setItem("sb.session", session); } catch {}
+  }, [session]);
   useEffect(() => {
     fetch("/api/agent")
       .then((r) => r.json())

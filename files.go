@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -23,9 +24,9 @@ type scanCache struct {
 }
 
 func (c *scanCache) get(root *os.Root, now time.Time) ([]string, overview, error) {
-	fp := fingerprint(root)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	fp := fingerprint(root)
 	if c.valid && fp == c.fp {
 		return c.files, c.ov, nil
 	}
@@ -39,7 +40,7 @@ func (c *scanCache) get(root *os.Root, now time.Time) ([]string, overview, error
 
 func fingerprint(root *os.Root) string {
 	h := sha256.New()
-	filepath.WalkDir(root.Name(), func(path string, d os.DirEntry, err error) error {
+	fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}

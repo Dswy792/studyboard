@@ -429,10 +429,18 @@ details[open] summary svg:first-child {
 }
 .crumb {
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 22px;
   font-size: 12px;
   color: var(--muted);
   border-bottom: 1px solid var(--line-soft);
+}
+.crumb > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.crumbact {
+  flex-shrink: 0;
 }
 .crumb a {
   display: flex;

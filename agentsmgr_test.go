@@ -47,7 +47,7 @@ func newTestManager(t *testing.T) (*AgentManager, string) {
 
 func TestAutoRegisterCourses(t *testing.T) {
 	m, dir := newTestManager(t)
-	m.AutoRegister()
+	m.AutoRegister(false)
 	found := false
 	for _, c := range m.configs {
 		if c.Dir == "课程/测试课" && c.Name == "测试课" {
