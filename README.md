@@ -1,4 +1,4 @@
-# StudyBoard · 期末复习工作区
+# hywhyw · 期末复习工作区
 
 [简体中文](README.md) · [English](README.en.md)
 
